@@ -65,7 +65,7 @@ def tokenize(text):
     """Split a query into (kind, value) tokens: num, str, name or sym."""
     tokens = []
     # PowerShell puts an invisible byte-order mark in front of text piped into Python.
-    for match in TOKEN_RE.finditer(text.lstrip("﻿")):
+    for match in TOKEN_RE.finditer(text.lstrip("\ufeff")):
         kind, value = match.lastgroup, match.group(match.lastgroup)
         if kind == "bad" and value == "'":
             raise SQLError("Unclosed quote.")
