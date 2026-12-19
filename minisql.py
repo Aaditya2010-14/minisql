@@ -66,8 +66,11 @@ def tokenize(text):
     tokens = []
     for match in TOKEN_RE.finditer(text):
         kind, value = match.lastgroup, match.group(match.lastgroup)
+        if kind == "bad" and value == "'":
+            raise SQLError("Unclosed quote.")
         if kind == "bad":
-            raise SQLError("Unclosed quote." if value == "'" else "Unexpected '%s'." % value)
+            hint = " File paths need 'single quotes'." if value in "/\\:~" else ""
+            raise SQLError("Unexpected '%s'.%s" % (value, hint))
         if kind == "num":
             value = to_number(value)
         if kind == "str":
@@ -396,6 +399,8 @@ def run(text):
         return render(*execute(parse(text))), True
     except SQLError as error:
         return "Error: %s" % error, False
+    except RecursionError:
+        return "Error: the query is nested too deeply.", False
     except OSError as error:
         return "Error: cannot read '%s': %s." % (error.filename, error.strerror), False
     except Exception as error:  # Last-resort guard: a traceback must never reach the user.
@@ -404,6 +409,8 @@ def run(text):
 
 def main(argv):
     """Run one-shot mode when a query is given, otherwise the interactive prompt."""
+    # Windows consoles cannot print every character; show '?' instead of crashing on output.
+    sys.stdout.reconfigure(errors="replace")
     if argv:
         print(run(" ".join(argv))[0])
         return

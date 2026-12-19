@@ -89,6 +89,10 @@ class CoreTest(MiniSQLTest):
     def test_latin1_fallback(self):
         self.assertEqual(self.rows("SELECT name FROM latin1"), [["José"], ["Renée"]])
 
+    def test_polish_errors(self):
+        self.error("SELECT * FROM data/x.csv", "File paths need 'single quotes'")
+        self.error("SELECT id FROM students WHERE " + "(" * 3000, "nested too deeply")
+
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")
