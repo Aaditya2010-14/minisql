@@ -228,3 +228,5 @@ sprint_count.py
 .idea/
 *.swp
 .DS_Store
+!samples/*.log
+!tests/fixtures/*.log

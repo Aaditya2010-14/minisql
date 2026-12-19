@@ -1,0 +1,7 @@
+10.0.0.1 - - [18/Dec/2026:21:05:01 +0000] "GET /index.html HTTP/1.1" 200 5120 "-" "Mozilla/5.0"
+10.0.0.2 - frank [18/Dec/2026:21:04:59 +0000] "POST /login HTTP/1.1" 302 - "https://example.com/" "curl/8.0"
+this line is broken and should be skipped
+
+10.0.0.1 - - [18/Dec/2026:22:10:00 +0000] "GET /missing HTTP/1.1" 404 210
+10.0.0.3 - - [19/Dec/2026:00:00:07 +0000] "GET /index.html HTTP/1.1" 200 4800 "-" "Mozilla/5.0"
+10.0.0.4 - - [40/Foo/2026:00:00:07 +0000] "GET /bad-date HTTP/1.1" 200 1 "-" "x"
