@@ -6,8 +6,9 @@ ip, time, method, path, status, bytes, referrer, agent; time sorts as YYYY-MM-DD
 Usage:  python minisql.py                  interactive prompt
         python minisql.py "SELECT ..."     run one query and exit
 
-SQL:    SELECT col, ... | * FROM table | 'path/to/file.csv' [WHERE condition]
-          [ORDER BY col [ASC|DESC], ...] [LIMIT n]
+SQL:    SELECT item [AS name], ... | * FROM table | 'path/to/file.csv' [[AS] alias]
+          [WHERE condition] [GROUP BY col, ...] [ORDER BY col [ASC|DESC], ...] [LIMIT n]
+        item: a column, alias.column, or COUNT(*), COUNT(col), SUM, AVG, MIN, MAX(col)
         condition: = != < > <= >= LIKE (% any text, _ one character),
           combined with AND, OR, NOT and (...)
 Prompt: .tables [folder]   .help   .quit
@@ -18,10 +19,11 @@ import difflib
 import operator
 import os
 import re
+import statistics
 import sys
 
 KEYWORDS = ["SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "LIKE",
-            "ORDER", "BY", "ASC", "DESC", "LIMIT"]
+            "GROUP", "ORDER", "BY", "ASC", "DESC", "LIMIT", "AS"]
 TOKEN_RE = re.compile(r"\s*(?:(?P<num>-?\d+(?:\.\d+)?)|(?P<str>'(?:[^']|'')*')"
                       r"|(?P<name>[A-Za-z_][\w.]*)|(?P<sym><=|>=|!=|<>|[=<>(),*;])|(?P<bad>\S))")
 NUMBER_RE = re.compile(r"-?\d+(\.\d+)?")
@@ -38,6 +40,7 @@ def like(text, pattern):
 
 COMPARE = {"=": operator.eq, "!=": operator.ne, "<>": operator.ne, "<": operator.lt,
            ">": operator.gt, "<=": operator.le, ">=": operator.ge, "LIKE": like}
+AGGREGATES = {"COUNT": len, "SUM": sum, "AVG": statistics.fmean, "MIN": min, "MAX": max}
 LOGIC = {"AND": operator.and_, "OR": operator.or_, "NOT": operator.not_}
 
 
@@ -98,15 +101,25 @@ def parse(text):
     """Turn query text into a statement dict; the parser never touches files."""
     tokens = tokenize(text)
     expect(tokens, "SELECT")
-    statement = {"items": None, "where": None, "order": [], "limit": None}
+    statement = {"items": None, "alias": None, "where": None, "group": [], "order": [],
+                 "limit": None}
     if not accept(tokens, "*"):
-        statement["items"] = [parse_expr(tokens)]
+        statement["items"] = [parse_item(tokens)]
         while accept(tokens, ","):
-            statement["items"].append(parse_expr(tokens))
+            statement["items"].append(parse_item(tokens))
     expect(tokens, "FROM")
     statement["source"] = expect(tokens, "a table name or quoted path", ("name", "str"))
+    # A bare word after the table is an alias, unless it looks like a misspelled keyword.
+    word = str(tokens[0][1]).upper() if tokens and tokens[0][0] == "name" else "AS"
+    if accept(tokens, "AS") or not (word in KEYWORDS or len(word) > 2 and suggest(word, KEYWORDS)):
+        statement["alias"] = expect(tokens, "a table alias", ("name",))
     if accept(tokens, "WHERE"):
         statement["where"] = parse_expr(tokens)
+    if accept(tokens, "GROUP"):
+        expect(tokens, "BY")
+        statement["group"] = [parse_term(tokens)]
+        while accept(tokens, ","):
+            statement["group"].append(parse_term(tokens))
     if accept(tokens, "ORDER"):
         expect(tokens, "BY")
         statement["order"] = [parse_order_item(tokens)]
@@ -137,6 +150,21 @@ def parse_expr(tokens, level=0):
     return expr
 
 
+def parse_item(tokens):
+    """Parse one SELECT item into (expression, heading), using AS for the heading if given."""
+    expr = parse_expr(tokens)
+    if accept(tokens, "AS"):
+        return expr, expect(tokens, "a column alias", ("name",))
+    return expr, label_of(expr)
+
+
+def label_of(expr):
+    """Default heading for an item: the column name, or e.g. COUNT(*) for an aggregate."""
+    if expr[0] == "agg":
+        return "%s(%s)" % (expr[1], label_of(expr[2]))
+    return str(expr[1])
+
+
 def parse_order_item(tokens):
     """Parse one ORDER BY entry into (expression, descending)."""
     return parse_term(tokens), accept(tokens, "ASC", "DESC") == "DESC"
@@ -150,7 +178,12 @@ def parse_term(tokens):
         return expr
     if tokens and tokens[0][0] in ("num", "str"):
         return ("lit", tokens.pop(0)[1])
-    return ("col", expect(tokens, "a column name", ("name",)))
+    name = expect(tokens, "a column name", ("name",))
+    if name.upper() in AGGREGATES and accept(tokens, "("):
+        arg = ("lit", "*") if accept(tokens, "*") else parse_expr(tokens)
+        expect(tokens, ")")
+        return ("agg", name.upper(), arg)
+    return ("col", name)
 
 
 # ---- Stage 3: load: file -> {"name", "columns", "rows"} with typed values --------------
@@ -227,20 +260,27 @@ def infer_types(rows, width):
 def execute(statement):
     """Run a parsed SELECT and return (columns, rows, note); never prints."""
     table = load_table(statement["source"])
-    columns = table["columns"]
-    items = statement["items"] or [("col", column) for column in columns]
+    alias = statement["alias"]
+    columns = [alias + "." + name for name in table["columns"]] if alias else table["columns"]
+    items = statement["items"] or [(("col", name), name) for name in columns]
+    exprs = [expr for expr, _ in items]
+    labels = [label.split(".")[-1] for _, label in items]
     where = statement["where"] or ("lit", True)
-    labels = [str(expr[1]) for expr in items]
     # Output values are appended to each source row, so ORDER BY can name either kind of column.
     wide = columns + labels
-    order = [expr for expr, _ in statement["order"]]
+    # ORDER BY COUNT(*) sorts by the matching output column, since sorting has no group to count.
+    order = [(("col", labels[exprs.index(expr)]) if expr in exprs else expr, descending)
+             for expr, descending in statement["order"]]
     # One pass over a row of NULLs resolves every column name, so typos fail even on empty tables.
-    for expr in items + [where] + order:
-        evaluate(expr, [None] * len(wide), wide)
+    dummy = [None] * len(wide)
+    for expr in exprs + [where] + statement["group"] + [expr for expr, _ in order]:
+        evaluate(expr, dummy, wide, [dummy])
     rows = [row for row in table["rows"] if evaluate(where, row, columns)]
-    rows = [row + [evaluate(expr, row, columns) for expr in items] for row in rows]
+    groups = group_rows(rows, statement["group"], columns, exprs)
+    rows = [first_row(group, columns) + [evaluate(expr, first_row(group, columns), columns, group)
+                                         for expr in exprs] for group in groups]
     # Stable sorts applied from the last key to the first give a correct multi-column order.
-    for expr, descending in reversed(statement["order"]):
+    for expr, descending in reversed(order):
         rows.sort(key=lambda row: sort_key(evaluate(expr, row, wide), descending),
                   reverse=descending)
     result = [row[len(columns):] for row in rows[:statement["limit"]]]
@@ -250,20 +290,49 @@ def execute(statement):
     return labels, result, note
 
 
+def group_rows(rows, keys, columns, exprs):
+    """Split rows into groups by the GROUP BY keys; plain queries make one group per row."""
+    if not keys and not any(expr[0] == "agg" for expr in exprs):
+        return [[row] for row in rows]
+    groups = {}
+    for row in rows:
+        groups.setdefault(tuple(evaluate(key, row, columns) for key in keys), []).append(row)
+    # Aggregates without GROUP BY still give one row (COUNT(*) is 0), even for an empty table.
+    return list(groups.values()) or ([] if keys else [[]])
+
+
+def first_row(group, columns):
+    """The row whose plain columns represent a group; all NULL for an empty one."""
+    return group[0] if group else [None] * len(columns)
+
+
+def aggregate(name, values):
+    """Apply COUNT, SUM, AVG, MIN or MAX to a group's values, ignoring NULLs as SQL does."""
+    values = [value for value in values if value is not None]
+    if name in ("SUM", "AVG") and any(isinstance(value, str) for value in values):
+        raise SQLError("%s needs a numeric column." % name)
+    return AGGREGATES[name](values) if values or name == "COUNT" else None
+
+
 def sort_key(value, descending):
     """Sort NULLs after every real value in either direction, instead of failing to compare."""
     return ((value is None) != descending, 0 if value is None else value)
 
 
-def evaluate(expr, row, columns):
-    """Compute any expression tuple against one row."""
+def evaluate(expr, row, columns, group=()):
+    """Compute any expression tuple against one row; aggregates use the row's whole group."""
     if expr[0] == "lit":
         return expr[1]
     if expr[0] == "col":
-        lowered = [column.lower() for column in columns]
-        if expr[1].lower() not in lowered:
+        key = expr[1].lower()
+        # A bare name also finds an aliased 'alias.name' column.
+        found = [i for i, name in enumerate(columns)
+                 if name.lower() == key or name.lower().endswith("." + key)]
+        if not found:
             raise SQLError("Unknown column '%s'.%s" % (expr[1], suggest(expr[1], columns)))
-        return row[lowered.index(expr[1].lower())]
+        return row[found[0]]
+    if expr[0] == "agg":
+        return aggregate(expr[1], [evaluate(expr[2], member, columns) for member in group])
     args = [evaluate(arg, row, columns) for arg in expr[2:]]
     if expr[1] in LOGIC:
         return LOGIC[expr[1]](*[bool(arg) for arg in args])

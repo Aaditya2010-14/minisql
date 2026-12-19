@@ -89,7 +89,7 @@ class CoreTest(MiniSQLTest):
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")
-        self.error("SELECT name FROM students junk", "Expected the end of the query")
+        self.error("SELECT name FROM students s junk", "Expected the end of the query")
         self.error("SELECT name FROM nowhere", "No table or file")
         self.error("SELECT * FROM '.'", "No table or file")
         self.error("SELECT * FROM blank", "empty")
@@ -174,6 +174,43 @@ class LogTest(MiniSQLTest):
         output, ok = minisql.run("SELECT ip FROM 'access.log'")
         self.assertTrue(ok)
         self.assertIn("(4 rows from access.log, 2 malformed lines skipped)", output)
+
+
+class GroupTest(MiniSQLTest):
+
+    def test_group_by_count(self):
+        self.assertEqual(self.rows("SELECT city, COUNT(*) FROM students GROUP BY city ORDER BY city"),
+                         [["Delhi", 1], ["Mumbai", 2], ["Pune", 2]])
+
+    def test_aggregates_skip_nulls(self):
+        self.assertEqual(self.rows("SELECT COUNT(*), COUNT(marks), SUM(marks), MIN(marks), "
+                                   "MAX(marks), AVG(marks) FROM students"),
+                         [[5, 4, 276, 45, 91, 69.0]])
+
+    def test_aliases_and_order_by_alias(self):
+        columns, rows = self.query("SELECT city, COUNT(*) AS n FROM students s "
+                                   "GROUP BY s.city ORDER BY n DESC, city LIMIT 1")
+        self.assertEqual(columns, ["city", "n"])
+        self.assertEqual(rows, [["Mumbai", 2]])
+
+    def test_order_by_aggregate(self):
+        sql = "SELECT city, AVG(marks) FROM students GROUP BY city ORDER BY AVG(marks) DESC"
+        self.assertEqual(self.rows(sql)[0], ["Pune", 84.5])
+
+    def test_group_by_on_log(self):
+        sql = "SELECT path, AVG(bytes) FROM 'access.log' GROUP BY path ORDER BY path"
+        self.assertEqual(self.rows(sql), [["/index.html", 4960.0], ["/login", None],
+                                          ["/missing", 210.0]])
+
+    def test_empty_table_aggregates(self):
+        self.assertEqual(self.rows("SELECT COUNT(*), SUM(a) FROM empty"), [[0, None]])
+        self.assertEqual(self.rows("SELECT a, COUNT(*) FROM empty GROUP BY a"), [])
+
+    def test_group_errors(self):
+        self.error("SELECT SUM(name) FROM students", "SUM needs a numeric column")
+        self.error("SELECT COUNT(nope) FROM students", "Unknown column 'nope'")
+        self.error("SELECT city FROM students GROUP city", "Expected BY")
+        self.error("SELECT COUNT(* FROM students", "Expected )")
 
 
 if __name__ == "__main__":
