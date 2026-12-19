@@ -3,20 +3,24 @@
 Usage:  python minisql.py                  interactive prompt
         python minisql.py "SELECT ..."     run one query and exit (add --full for long values)
 
-SQL:    SELECT col, ... | * FROM table | 'path/to/file.csv'
+SQL:    SELECT col, ... | * FROM table | 'path/to/file.csv' [WHERE condition]
+        condition: = != < > <= >=  combined with AND, OR, NOT and (...)
 Prompt: .tables [folder]   .help   .quit
 """
 import csv
 import difflib
+import operator
 import os
 import re
 import sys
 
-KEYWORDS = {"SELECT", "FROM"}
+KEYWORDS = {"SELECT", "FROM", "WHERE", "AND", "OR", "NOT"}
 TOKEN_RE = re.compile(r"\s*(?:(?P<num>-?\d+(?:\.\d+)?)|(?P<str>'(?:[^']|'')*')"
                       r"|(?P<name>[A-Za-z_][\w.]*)|(?P<sym><=|>=|!=|<>|[=<>(),*;])|(?P<bad>\S))")
 NUMBER_RE = re.compile(r"-?\d+(\.\d+)?")
 DATA_EXTENSIONS = (".csv",)
+COMPARE = {"=": operator.eq, "!=": operator.ne, "<>": operator.ne, "<": operator.lt,
+           ">": operator.gt, "<=": operator.le, ">=": operator.ge}
 
 
 class SQLError(Exception):
@@ -117,6 +121,7 @@ def parse_select(parser):
         statement["items"] = parse_items(parser)
     parser.expect("FROM")
     statement["source"] = parser.take(("name", "str"), "table name or quoted file path")
+    statement["where"] = parse_or(parser) if parser.accept("WHERE") else None
     return statement
 
 
@@ -133,8 +138,42 @@ def label_of(expr):
     return str(expr[1])
 
 
+def parse_or(parser):
+    """Parse conditions joined by OR, which binds loosest."""
+    expr = parse_and(parser)
+    while parser.accept("OR"):
+        expr = ("or", expr, parse_and(parser))
+    return expr
+
+
+def parse_and(parser):
+    """Parse conditions joined by AND."""
+    expr = parse_not(parser)
+    while parser.accept("AND"):
+        expr = ("and", expr, parse_not(parser))
+    return expr
+
+
+def parse_not(parser):
+    """Parse an optional NOT in front of a comparison."""
+    if parser.accept("NOT"):
+        return ("not", parse_not(parser))
+    return parse_compare(parser)
+
+
+def parse_compare(parser):
+    """Parse 'term op term', or a lone term."""
+    left = parse_term(parser)
+    op = parser.accept(*COMPARE)
+    return ("op", op, left, parse_term(parser)) if op else left
+
+
 def parse_term(parser):
-    """Parse a literal or a column name."""
+    """Parse a literal, a column name or a condition in parentheses."""
+    if parser.accept("("):
+        expr = parse_or(parser)
+        parser.expect(")")
+        return expr
     kind, value = parser.peek()
     if kind in ("num", "str"):
         parser.pos += 1
@@ -228,9 +267,11 @@ def run_select(statement):
     table = load_table(statement["source"])
     columns = table["columns"]
     items = statement["items"] or [(("col", column), column) for column in columns]
-    for expr, _ in items:
+    where = statement["where"]
+    for expr in [where or ("lit", None)] + [expr for expr, _ in items]:
         check_columns(expr, columns)
-    rows = [[evaluate(expr, row, columns) for expr, _ in items] for row in table["rows"]]
+    rows = [row for row in table["rows"] if where is None or evaluate(where, row, columns)]
+    rows = [[evaluate(expr, row, columns) for expr, _ in items] for row in rows]
     return [label for _, label in items], rows, "from %s" % table["name"]
 
 
@@ -253,9 +294,27 @@ def resolve_column(name, columns):
 
 def evaluate(expr, row, columns):
     """Compute an expression tree against one row."""
-    if expr[0] == "lit":
+    kind = expr[0]
+    if kind == "lit":
         return expr[1]
-    return row[resolve_column(expr[1], columns)]
+    if kind == "col":
+        return row[resolve_column(expr[1], columns)]
+    if kind == "not":
+        return not evaluate(expr[1], row, columns)
+    if kind == "and":
+        return evaluate(expr[1], row, columns) and evaluate(expr[2], row, columns)
+    if kind == "or":
+        return evaluate(expr[1], row, columns) or evaluate(expr[2], row, columns)
+    return compare(expr[1], evaluate(expr[2], row, columns), evaluate(expr[3], row, columns))
+
+
+def compare(op, left, right):
+    """Compare two values: NULL never matches, and text is never silently compared to numbers."""
+    if left is None or right is None:
+        return False
+    if isinstance(left, str) != isinstance(right, str):
+        raise SQLError("Cannot compare text with a number (%r and %r)." % (left, right))
+    return COMPARE[op](left, right)
 
 
 # ---- Stage 5: render ---------------------------------------------------------------

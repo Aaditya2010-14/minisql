@@ -89,5 +89,26 @@ class CoreTest(MiniSQLTest):
         self.error("SELECT # FROM x", "Unexpected character")
 
 
+class WhereTest(MiniSQLTest):
+
+    def test_comparisons(self):
+        self.assertEqual(self.rows("SELECT id FROM students WHERE marks >= 78"), [[1], [3]])
+        self.assertEqual(self.rows("SELECT id FROM students WHERE city != 'Pune'"), [[2], [4], [5]])
+        self.assertEqual(self.rows("SELECT id FROM students WHERE marks < 50"), [[2]])
+
+    def test_boolean_logic(self):
+        sql = ("SELECT name FROM students WHERE (city = 'Pune' OR city = 'Mumbai') "
+               "AND NOT marks < 50")
+        self.assertEqual(self.rows(sql), [["Asha"], ["Meera"], ["Kabir"]])
+
+    def test_text_equality_is_exact(self):
+        self.assertEqual(self.rows("SELECT id FROM students WHERE city = 'pune'"), [])
+
+    def test_where_errors(self):
+        self.error("SELECT id FROM students WHERE name > 5", "Cannot compare text with a number")
+        self.error("SELECT id FROM students WHERE (marks > 5", "Expected )")
+        self.error("SELECT id FROM empty WHERE nope = 1", "Unknown column 'nope'")
+
+
 if __name__ == "__main__":
     unittest.main()
