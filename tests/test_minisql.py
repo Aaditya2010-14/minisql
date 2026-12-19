@@ -19,7 +19,7 @@ class MiniSQLTest(unittest.TestCase):
 
     def query(self, sql):
         """Return (columns, rows) for a query."""
-        columns, rows, _ = minisql.execute(minisql.parse(minisql.tokenize(sql)))
+        columns, rows, _ = minisql.execute(minisql.parse(sql))
         return columns, rows
 
     def rows(self, sql):
@@ -27,7 +27,7 @@ class MiniSQLTest(unittest.TestCase):
 
     def error(self, sql, expected):
         """Assert that sql fails with a one-line message containing expected."""
-        output, ok = minisql.safe_run(sql)
+        output, ok = minisql.run(sql)
         self.assertFalse(ok, output)
         self.assertIn(expected, output)
         self.assertNotIn("\n", output)
@@ -55,7 +55,7 @@ class CoreTest(MiniSQLTest):
         self.assertEqual(self.query("SELECT a FROM empty"), (["a"], []))
 
     def test_render_aligns_numbers_and_nulls(self):
-        output = minisql.run_line("SELECT name, marks FROM students")
+        output = minisql.run("SELECT name, marks FROM students")[0]
         lines = output.splitlines()
         self.assertEqual(lines[0], "name  | marks")
         self.assertEqual(lines[2], "Asha  |    91")
@@ -68,25 +68,25 @@ class CoreTest(MiniSQLTest):
         self.assertEqual(minisql.format_cell("a\n  b"), "a b")
         self.assertEqual(minisql.format_cell("x" * 50), "x" * 37 + "...")
 
-    def test_clean_headers(self):
-        self.assertEqual(minisql.clean_headers([" a ", "", "a"]), ["a", "col2", "a_2"])
-
     def test_dot_commands(self):
-        self.assertIn("students.csv", minisql.run_line(".tables"))
-        self.assertIn("SELECT", minisql.run_line(".help"))
+        self.assertIn("students.csv", minisql.run(".tables")[0])
+        self.assertIn("SELECT", minisql.run(".help")[0])
+
+    def test_keyword_typo_hint(self):
+        self.error("SELECT name FORM students", "Did you mean 'FROM'?")
 
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")
-        self.error("SELECT name FROM students junk", "Unexpected text")
+        self.error("SELECT name FROM students junk", "Expected the end of the query")
         self.error("SELECT name FROM nowhere", "No table or file")
-        self.error("SELECT * FROM '.'", "folder")
+        self.error("SELECT * FROM '.'", "No table or file")
         self.error("SELECT * FROM blank", "empty")
         self.error("SELECT * FROM ragged", "has 3 fields")
         self.error("SELECT nmae FROM students", "Unknown column 'nmae'")
-        self.error("DROP students", "Unknown command")
+        self.error("DROP students", "Expected SELECT")
         self.error(".bogus", "Unknown command")
-        self.error("SELECT # FROM x", "Unexpected character")
+        self.error("SELECT # FROM x", "Unexpected '#'")
 
 
 class WhereTest(MiniSQLTest):
@@ -107,7 +107,7 @@ class WhereTest(MiniSQLTest):
     def test_where_errors(self):
         self.error("SELECT id FROM students WHERE name > 5", "Cannot compare text with a number")
         self.error("SELECT id FROM students WHERE (marks > 5", "Expected )")
-        self.error("SELECT id FROM empty WHERE nope = 1", "Unknown column 'nope'")
+        self.error("SELECT a FROM empty WHERE nope = 1", "Unknown column 'nope'")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """minisql: SQL for any CSV file or web server log on your laptop. Standard library only.
 
 Usage:  python minisql.py                  interactive prompt
-        python minisql.py "SELECT ..."     run one query and exit (add --full for long values)
+        python minisql.py "SELECT ..."     run one query and exit
 
 SQL:    SELECT col, ... | * FROM table | 'path/to/file.csv' [WHERE condition]
         condition: = != < > <= >=  combined with AND, OR, NOT and (...)
@@ -14,22 +14,22 @@ import os
 import re
 import sys
 
-KEYWORDS = {"SELECT", "FROM", "WHERE", "AND", "OR", "NOT"}
+KEYWORDS = ["SELECT", "FROM", "WHERE", "AND", "OR", "NOT"]
 TOKEN_RE = re.compile(r"\s*(?:(?P<num>-?\d+(?:\.\d+)?)|(?P<str>'(?:[^']|'')*')"
                       r"|(?P<name>[A-Za-z_][\w.]*)|(?P<sym><=|>=|!=|<>|[=<>(),*;])|(?P<bad>\S))")
 NUMBER_RE = re.compile(r"-?\d+(\.\d+)?")
-DATA_EXTENSIONS = (".csv",)
 COMPARE = {"=": operator.eq, "!=": operator.ne, "<>": operator.ne, "<": operator.lt,
            ">": operator.gt, "<=": operator.le, ">=": operator.ge}
+LOGIC = {"AND": operator.and_, "OR": operator.or_, "NOT": operator.not_}
 
 
 class SQLError(Exception):
-    """A problem the user can fix; main() prints it as one line."""
+    """A problem the user can fix; run() prints it as one line."""
 
 
 def suggest(word, options):
     """Return a ' Did you mean ...?' hint when word is close to one of the options."""
-    close = difflib.get_close_matches(word, list(options), n=1)
+    close = difflib.get_close_matches(word, options, n=1)
     return " Did you mean '%s'?" % close[0] if close else ""
 
 
@@ -38,208 +38,115 @@ def to_number(text):
     return float(text) if "." in text else int(text)
 
 
-# ---- Stage 1: tokenize -------------------------------------------------------------
+# ---- Stage 1: tokenize: text -> list of (kind, value) ---------------------------------
 
 def tokenize(text):
-    """Split a query into (kind, value) tokens: kw, name, num, str or sym."""
+    """Split a query into (kind, value) tokens: num, str, name or sym."""
     tokens = []
-    for match in TOKEN_RE.finditer(text.strip()):
-        kind = match.lastgroup
-        value = match.group(kind)
+    for match in TOKEN_RE.finditer(text):
+        kind, value = match.lastgroup, match.group(match.lastgroup)
         if kind == "bad":
-            message = "Unclosed quote." if value == "'" else "Unexpected character '%s'." % value
-            raise SQLError(message)
+            raise SQLError("Unclosed quote." if value == "'" else "Unexpected '%s'." % value)
         if kind == "num":
             value = to_number(value)
-        elif kind == "str":
+        if kind == "str":
             value = value[1:-1].replace("''", "'")
-        elif value.upper() in KEYWORDS:
-            kind, value = "kw", value.upper()
         tokens.append((kind, value))
     return tokens
 
 
-# ---- Stage 2: parse ----------------------------------------------------------------
+# ---- Stage 2: parse: tokens -> statement dict and expression tuples --------------------
+# Expressions are tuples: ("lit", value), ("col", name) or ("op", OPERATOR, operand, ...).
 
-class Parser:
-    """Walks a token list; each parse_* function consumes the part it understands."""
-
-    def __init__(self, tokens):
-        self.tokens = tokens
-        self.pos = 0
-
-    def peek(self):
-        """Return the next token without consuming it."""
-        return self.tokens[self.pos] if self.pos < len(self.tokens) else ("end", None)
-
-    def accept(self, *words):
-        """Consume and return the next keyword or symbol if it is one of words."""
-        kind, value = self.peek()
-        if kind in ("kw", "sym") and value in words:
-            self.pos += 1
-            return value
-        return None
-
-    def expect(self, word):
-        """Consume word or fail, naming what was found instead."""
-        if not self.accept(word):
-            self.fail("Expected %s but found" % word)
-
-    def take(self, kinds, label):
-        """Consume and return the next token's value if its kind is one of kinds."""
-        kind, value = self.peek()
-        if kind not in kinds:
-            self.fail("Expected a %s but found" % label)
-        self.pos += 1
-        return value
-
-    def fail(self, message):
-        """Raise an error quoting the next token, hinting at a keyword when it looks like a typo."""
-        kind, value = self.peek()
-        if kind == "end":
-            raise SQLError(message + " the end of the query.")
-        hint = suggest(value.upper(), KEYWORDS) if kind == "name" else ""
-        raise SQLError("%s '%s'.%s" % (message, value, hint))
+def accept(tokens, *words):
+    """Consume and return the next token if it is one of words (keywords ignore case)."""
+    if tokens and tokens[0][0] in ("name", "sym") and tokens[0][1].upper() in words:
+        return tokens.pop(0)[1].upper()
+    return None
 
 
-def parse(tokens):
-    """Turn tokens into a statement dict; the parser never touches files."""
-    parser = Parser(tokens)
-    if not parser.accept("SELECT"):
-        parser.fail("Unknown command")
-    statement = parse_select(parser)
-    parser.accept(";")
-    if parser.peek()[0] != "end":
-        parser.fail("Unexpected text after the statement:")
+def expect(tokens, what, kinds=()):
+    """Consume the word what, or a token of one of kinds, or fail naming what was found."""
+    if tokens and tokens[0][0] in kinds:
+        return tokens.pop(0)[1]
+    if not kinds and accept(tokens, what):
+        return what
+    found = "'%s'." % tokens[0][1] if tokens else "the end of the query."
+    hint = suggest(str(tokens[0][1]).upper(), KEYWORDS) if tokens else ""
+    raise SQLError("Expected %s but found %s%s" % (what, found, hint))
+
+
+def parse(text):
+    """Turn query text into a statement dict; the parser never touches files."""
+    tokens = tokenize(text)
+    expect(tokens, "SELECT")
+    statement = {"items": None, "where": None}
+    if not accept(tokens, "*"):
+        statement["items"] = [parse_expr(tokens)]
+        while accept(tokens, ","):
+            statement["items"].append(parse_expr(tokens))
+    expect(tokens, "FROM")
+    statement["source"] = expect(tokens, "a table name or quoted path", ("name", "str"))
+    if accept(tokens, "WHERE"):
+        statement["where"] = parse_expr(tokens)
+    accept(tokens, ";")
+    if tokens:
+        expect(tokens, "the end of the query", ("end",))
     return statement
 
 
-def parse_select(parser):
-    """Parse the rest of a SELECT after its keyword."""
-    statement = {"type": "select", "items": None}
-    if not parser.accept("*"):
-        statement["items"] = parse_items(parser)
-    parser.expect("FROM")
-    statement["source"] = parser.take(("name", "str"), "table name or quoted file path")
-    statement["where"] = parse_or(parser) if parser.accept("WHERE") else None
-    return statement
-
-
-def parse_items(parser):
-    """Parse the comma-separated SELECT list into (expression, label) pairs."""
-    items = [parse_term(parser)]
-    while parser.accept(","):
-        items.append(parse_term(parser))
-    return [(expr, label_of(expr)) for expr in items]
-
-
-def label_of(expr):
-    """Pick the column heading shown for a SELECT item."""
-    return str(expr[1])
-
-
-def parse_or(parser):
-    """Parse conditions joined by OR, which binds loosest."""
-    expr = parse_and(parser)
-    while parser.accept("OR"):
-        expr = ("or", expr, parse_and(parser))
+def parse_expr(tokens, level=0):
+    """Parse OR, then AND, then NOT, then comparisons, each binding tighter than the last."""
+    if level == 2:
+        if accept(tokens, "NOT"):
+            return ("op", "NOT", parse_expr(tokens, 2))
+        left = parse_term(tokens)
+        op = accept(tokens, *COMPARE)
+        return ("op", op, left, parse_term(tokens)) if op else left
+    word = ("OR", "AND")[level]
+    expr = parse_expr(tokens, level + 1)
+    while accept(tokens, word):
+        expr = ("op", word, expr, parse_expr(tokens, level + 1))
     return expr
 
 
-def parse_and(parser):
-    """Parse conditions joined by AND."""
-    expr = parse_not(parser)
-    while parser.accept("AND"):
-        expr = ("and", expr, parse_not(parser))
-    return expr
-
-
-def parse_not(parser):
-    """Parse an optional NOT in front of a comparison."""
-    if parser.accept("NOT"):
-        return ("not", parse_not(parser))
-    return parse_compare(parser)
-
-
-def parse_compare(parser):
-    """Parse 'term op term', or a lone term."""
-    left = parse_term(parser)
-    op = parser.accept(*COMPARE)
-    return ("op", op, left, parse_term(parser)) if op else left
-
-
-def parse_term(parser):
+def parse_term(tokens):
     """Parse a literal, a column name or a condition in parentheses."""
-    if parser.accept("("):
-        expr = parse_or(parser)
-        parser.expect(")")
+    if accept(tokens, "("):
+        expr = parse_expr(tokens)
+        expect(tokens, ")")
         return expr
-    kind, value = parser.peek()
-    if kind in ("num", "str"):
-        parser.pos += 1
-        return ("lit", value)
-    return ("col", parser.take(("name",), "column name"))
+    if tokens and tokens[0][0] in ("num", "str"):
+        return ("lit", tokens.pop(0)[1])
+    return ("col", expect(tokens, "a column name", ("name",)))
 
 
-# ---- Stage 3: load tables ----------------------------------------------------------
-
-def list_tables(folder="."):
-    """Return the data files in folder that minisql can query."""
-    return sorted(name for name in os.listdir(folder) if name.lower().endswith(DATA_EXTENSIONS))
-
-
-def resolve_path(name):
-    """Map a table name or quoted path to a file, expanding ~ and accepting either slash."""
-    path = os.path.expanduser(name.replace("\\", "/"))
-    if os.path.isdir(path):
-        raise SQLError("'%s' is a folder, not a file." % name)
-    if not os.path.splitext(path)[1]:
-        path += ".csv"
-    if not os.path.exists(path):
-        raise SQLError("No table or file named '%s'." % name)
-    return path
-
+# ---- Stage 3: load: file -> {"name", "columns", "rows"} with typed values --------------
 
 def load_table(name):
-    """Read a data file into a table dict with typed values."""
-    path = resolve_path(name)
+    """Find a table's file, expanding ~ and accepting either slash, and read it."""
+    path = os.path.expanduser(name.replace("\\", "/"))
+    if not os.path.splitext(path)[1]:
+        path += ".csv"
+    if not os.path.isfile(path):
+        raise SQLError("No table or file named '%s'." % name)
     columns, rows = read_csv(path)
     infer_types(rows, len(columns))
-    return {"name": name, "path": path, "columns": columns, "rows": rows}
+    return {"name": name, "columns": columns, "rows": rows}
 
 
 def read_csv(path):
     """Read a CSV; utf-8-sig drops the invisible marker Excel writes before the first header."""
-    try:
-        with open(path, newline="", encoding="utf-8-sig") as handle:
-            records = list(csv.reader(handle))
-    except UnicodeDecodeError:
-        raise SQLError("'%s' is not valid UTF-8 text." % path)
+    with open(path, newline="", encoding="utf-8-sig") as handle:
+        records = [record for record in csv.reader(handle) if record]
     if not records:
         raise SQLError("File '%s' is empty." % path)
-    columns = clean_headers(records[0])
-    rows = []
+    columns = [header.strip() for header in records[0]]
     for number, record in enumerate(records[1:], start=2):
-        if not record:
-            continue
         if len(record) != len(columns):
-            raise SQLError("Line %d of '%s' has %d fields but the header has %d."
-                           % (number, path, len(record), len(columns)))
-        rows.append([cell if cell != "" else None for cell in record])
-    return columns, rows
-
-
-def clean_headers(headers):
-    """Trim headers, name blanks col1, col2... and number duplicates, so all are reachable."""
-    columns = []
-    for index, header in enumerate(headers, start=1):
-        name = header.strip() or "col%d" % index
-        base, copy = name, 2
-        while name.lower() in [column.lower() for column in columns]:
-            name = "%s_%d" % (base, copy)
-            copy += 1
-        columns.append(name)
-    return columns
+            message = "Row %d of '%s' has %d fields, not %d."
+            raise SQLError(message % (number, path, len(record), len(columns)))
+    return columns, [[cell if cell != "" else None for cell in record] for record in records[1:]]
 
 
 def infer_types(rows, width):
@@ -255,155 +162,116 @@ def infer_types(rows, width):
                     row[index] = to_number(row[index].strip())
 
 
-# ---- Stage 4: execute --------------------------------------------------------------
+# ---- Stage 4: execute: statement -> (columns, rows, note) ------------------------------
 
 def execute(statement):
-    """Run a parsed statement and return (columns, rows, note); never prints."""
-    return run_select(statement)
-
-
-def run_select(statement):
-    """Load the source table and project the requested columns."""
+    """Run a parsed SELECT and return (columns, rows, note); never prints."""
     table = load_table(statement["source"])
     columns = table["columns"]
-    items = statement["items"] or [(("col", column), column) for column in columns]
-    where = statement["where"]
-    for expr in [where or ("lit", None)] + [expr for expr, _ in items]:
-        check_columns(expr, columns)
-    rows = [row for row in table["rows"] if where is None or evaluate(where, row, columns)]
-    rows = [[evaluate(expr, row, columns) for expr, _ in items] for row in rows]
-    return [label for _, label in items], rows, "from %s" % table["name"]
-
-
-def check_columns(expr, columns):
-    """Resolve every column name up front, so typos fail even when no rows are read."""
-    if expr[0] == "col":
-        resolve_column(expr[1], columns)
-    for part in expr[1:]:
-        if isinstance(part, tuple):
-            check_columns(part, columns)
-
-
-def resolve_column(name, columns):
-    """Find a column's index, ignoring case."""
-    lowered = [column.lower() for column in columns]
-    if name.lower() in lowered:
-        return lowered.index(name.lower())
-    raise SQLError("Unknown column '%s'." % name)
+    items = statement["items"] or [("col", column) for column in columns]
+    where = statement["where"] or ("lit", True)
+    # One pass over a row of NULLs resolves every column name, so typos fail even on empty tables.
+    for expr in items + [where]:
+        evaluate(expr, [None] * len(columns), columns)
+    rows = [row for row in table["rows"] if evaluate(where, row, columns)]
+    result = [[evaluate(expr, row, columns) for expr in items] for row in rows]
+    return [str(expr[1]) for expr in items], result, "from %s" % table["name"]
 
 
 def evaluate(expr, row, columns):
-    """Compute an expression tree against one row."""
-    kind = expr[0]
-    if kind == "lit":
+    """Compute any expression tuple against one row."""
+    if expr[0] == "lit":
         return expr[1]
-    if kind == "col":
-        return row[resolve_column(expr[1], columns)]
-    if kind == "not":
-        return not evaluate(expr[1], row, columns)
-    if kind == "and":
-        return evaluate(expr[1], row, columns) and evaluate(expr[2], row, columns)
-    if kind == "or":
-        return evaluate(expr[1], row, columns) or evaluate(expr[2], row, columns)
-    return compare(expr[1], evaluate(expr[2], row, columns), evaluate(expr[3], row, columns))
+    if expr[0] == "col":
+        lowered = [column.lower() for column in columns]
+        if expr[1].lower() not in lowered:
+            raise SQLError("Unknown column '%s'." % expr[1])
+        return row[lowered.index(expr[1].lower())]
+    args = [evaluate(arg, row, columns) for arg in expr[2:]]
+    if expr[1] in LOGIC:
+        return LOGIC[expr[1]](*[bool(arg) for arg in args])
+    if None in args:
+        return False  # NULL never matches a comparison.
+    if isinstance(args[0], str) != isinstance(args[1], str):
+        raise SQLError("Cannot compare text with a number (%r and %r)." % tuple(args))
+    return COMPARE[expr[1]](*args)
 
 
-def compare(op, left, right):
-    """Compare two values: NULL never matches, and text is never silently compared to numbers."""
-    if left is None or right is None:
-        return False
-    if isinstance(left, str) != isinstance(right, str):
-        raise SQLError("Cannot compare text with a number (%r and %r)." % (left, right))
-    return COMPARE[op](left, right)
+# ---- Stage 5: render: rows -> aligned text table ---------------------------------------
 
-
-# ---- Stage 5: render ---------------------------------------------------------------
-
-def render(columns, rows, note="", full=False):
+def render(columns, rows, note):
     """Format results as an aligned text table with a row-count footer."""
-    cells = [[format_cell(value, full) for value in row] for row in rows]
-    widths = [max([len(name)] + [len(row[i]) for row in cells])
-              for i, name in enumerate(columns)]
+    cells = [[format_cell(value) for value in row] for row in rows]
+    widths = [max([len(name)] + [len(row[i]) for row in cells]) for i, name in enumerate(columns)]
     lines = [" | ".join(name.ljust(width) for name, width in zip(columns, widths)).rstrip()]
     lines.append("-+-".join("-" * width for width in widths))
     for values, texts in zip(rows, cells):
         padded = [text.rjust(width) if isinstance(value, (int, float)) else text.ljust(width)
                   for value, text, width in zip(values, texts, widths)]
         lines.append(" | ".join(padded).rstrip())
-    footer = "%d row%s" % (len(rows), "" if len(rows) == 1 else "s")
-    lines.append("(%s)" % " ".join(part for part in (footer, note) if part))
+    lines.append("(%d row%s %s)" % (len(rows), "" if len(rows) == 1 else "s", note))
     return "\n".join(lines)
 
 
-def format_cell(value, full=False):
-    """Show NULL as blank, whole numbers without .0, floats without noise, long text cut short."""
+def format_cell(value):
+    """Show NULL as blank, numbers without float noise or .0, and long text cut short."""
     if value is None:
         return ""
     if isinstance(value, float):
-        return "%.12g" % value  # 12 significant digits hides float noise and a trailing .0
+        return "%.12g" % value
     text = " ".join(str(value).split())
-    if len(text) > 40 and not full:
-        text = text[:37] + "..."
-    return text
+    return text[:37] + "..." if len(text) > 40 else text
 
 
-# ---- Stage 6: main -----------------------------------------------------------------
+# ---- Stage 6: main: the only place errors are caught and printed -----------------------
 
-def run_line(text, full=False):
-    """Run one input line, a dot command or SQL, and return the text to print."""
-    text = text.strip()
-    if text.startswith("."):
-        return run_command(text)
-    columns, rows, note = execute(parse(tokenize(text)))
-    return render(columns, rows, note, full)
+def show_help(folder):
+    """The .help command: the module docstring doubles as the help text."""
+    return __doc__.strip()
 
 
-def run_command(text):
-    """Handle .tables and .help; .quit is handled by the prompt loop."""
-    parts = text.split(None, 1)
-    if parts[0] == ".help":
-        return __doc__.strip()
-    if parts[0] == ".tables":
-        folder = os.path.expanduser(parts[1]) if len(parts) > 1 else "."
-        return "\n".join(list_tables(folder)) or "No data files in '%s'." % folder
-    hint = suggest(parts[0], [".tables", ".help", ".quit"])
-    raise SQLError("Unknown command '%s'.%s" % (parts[0], hint))
+def show_tables(folder):
+    """The .tables command: list the data files in a folder."""
+    names = os.listdir(os.path.expanduser(folder or "."))
+    return "\n".join(sorted(name for name in names if name.lower().endswith(".csv")))
 
 
-def safe_run(text, full=False):
-    """Run a line and turn every failure into one plain-English line; returns (text, ok)."""
+COMMANDS = {".help": show_help, ".tables": show_tables}
+
+
+def run(text):
+    """Run one line, a dot command or SQL, and return (text to print, succeeded)."""
     try:
-        return run_line(text, full), True
+        if text.startswith("."):
+            name, _, arg = text.partition(" ")
+            if name not in COMMANDS:
+                raise SQLError("Unknown command '%s'.%s" % (name, suggest(name, list(COMMANDS))))
+            return COMMANDS[name](arg.strip()), True
+        return render(*execute(parse(text))), True
     except SQLError as error:
         return "Error: %s" % error, False
     except OSError as error:
-        reason = error.strerror or error
-        return "Error: cannot read '%s': %s." % (error.filename or "file", reason), False
+        return "Error: cannot read '%s': %s." % (error.filename, error.strerror), False
     except Exception as error:  # Last-resort guard: a traceback must never reach the user.
         return "Error: unexpected problem (%s: %s)." % (type(error).__name__, error), False
 
 
 def main(argv):
     """Run one-shot mode when a query is given, otherwise the interactive prompt."""
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")  # Some Windows consoles cannot print every letter.
-    full = "--full" in argv
-    args = [arg for arg in argv if arg != "--full"]
-    if args:
-        output, ok = safe_run(" ".join(args), full)
+    if argv:
+        output, ok = run(" ".join(argv))
         print(output)
         return 0 if ok else 1
     print("minisql: type .help for help, .quit to exit")
     try:
-        while True:
-            line = input("minisql> ").strip()
-            if line == ".quit":
-                return 0
+        line = input("minisql> ").strip()
+        while line != ".quit":
             if line:
-                print(safe_run(line, full)[0])
+                print(run(line)[0])
+            line = input("minisql> ").strip()
     except (EOFError, KeyboardInterrupt):
         print()
-        return 0
+    return 0
 
 
 if __name__ == "__main__":
