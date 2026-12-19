@@ -101,12 +101,9 @@ def parse(text):
     """Turn query text into a statement dict; the parser never touches files."""
     tokens = tokenize(text)
     expect(tokens, "SELECT")
-    statement = {"items": None, "alias": None, "where": None, "group": [], "order": [],
-                 "limit": None}
+    statement = {"items": None, "alias": None, "where": None, "limit": None}
     if not accept(tokens, "*"):
-        statement["items"] = [parse_item(tokens)]
-        while accept(tokens, ","):
-            statement["items"].append(parse_item(tokens))
+        statement["items"] = parse_list(tokens, parse_item)
     expect(tokens, "FROM")
     statement["source"] = expect(tokens, "a table name or quoted path", ("name", "str"))
     # A bare word after the table is an alias, unless it looks like a misspelled keyword.
@@ -115,16 +112,8 @@ def parse(text):
         statement["alias"] = expect(tokens, "a table alias", ("name",))
     if accept(tokens, "WHERE"):
         statement["where"] = parse_expr(tokens)
-    if accept(tokens, "GROUP"):
-        expect(tokens, "BY")
-        statement["group"] = [parse_term(tokens)]
-        while accept(tokens, ","):
-            statement["group"].append(parse_term(tokens))
-    if accept(tokens, "ORDER"):
-        expect(tokens, "BY")
-        statement["order"] = [parse_order_item(tokens)]
-        while accept(tokens, ","):
-            statement["order"].append(parse_order_item(tokens))
+    statement["group"] = parse_list(tokens, parse_term, "GROUP")
+    statement["order"] = parse_list(tokens, parse_order_item, "ORDER")
     if accept(tokens, "LIMIT"):
         statement["limit"] = expect(tokens, "a number", ("num",))
         if not isinstance(statement["limit"], int) or statement["limit"] < 0:
@@ -133,6 +122,18 @@ def parse(text):
     if tokens:
         expect(tokens, "the end of the query", ("end",))
     return statement
+
+
+def parse_list(tokens, parse_one, keyword=None):
+    """Parse 'item, item, ...'; with a keyword, only after 'keyword BY', else return []."""
+    if keyword and not accept(tokens, keyword):
+        return []
+    if keyword:
+        expect(tokens, "BY")
+    items = [parse_one(tokens)]
+    while accept(tokens, ","):
+        items.append(parse_one(tokens))
+    return items
 
 
 def parse_expr(tokens, level=0):
@@ -275,19 +276,19 @@ def execute(statement):
     dummy = [None] * len(wide)
     for expr in exprs + [where] + statement["group"] + [expr for expr, _ in order]:
         evaluate(expr, dummy, wide, [dummy])
-    rows = [row for row in table["rows"] if evaluate(where, row, columns)]
-    groups = group_rows(rows, statement["group"], columns, exprs)
-    rows = [first_row(group, columns) + [evaluate(expr, first_row(group, columns), columns, group)
-                                         for expr in exprs] for group in groups]
+    rows_kept = [row for row in table["rows"] if evaluate(where, row, columns)]
+    rows = []
+    for group in group_rows(rows_kept, statement["group"], columns, exprs):
+        # An empty group (aggregates over no rows) shows NULL for its plain columns.
+        first = group[0] if group else [None] * len(columns)
+        rows.append(first + [evaluate(expr, first, columns, group) for expr in exprs])
     # Stable sorts applied from the last key to the first give a correct multi-column order.
     for expr, descending in reversed(order):
         rows.sort(key=lambda row: sort_key(evaluate(expr, row, wide), descending),
                   reverse=descending)
     result = [row[len(columns):] for row in rows[:statement["limit"]]]
-    note = "from %s" % table["name"]
-    if table["skipped"]:
-        note += ", %d malformed lines skipped" % table["skipped"]
-    return labels, result, note
+    skipped = ", %d malformed lines skipped" % table["skipped"] if table["skipped"] else ""
+    return labels, result, "from %s%s" % (table["name"], skipped)
 
 
 def group_rows(rows, keys, columns, exprs):
@@ -299,11 +300,6 @@ def group_rows(rows, keys, columns, exprs):
         groups.setdefault(tuple(evaluate(key, row, columns) for key in keys), []).append(row)
     # Aggregates without GROUP BY still give one row (COUNT(*) is 0), even for an empty table.
     return list(groups.values()) or ([] if keys else [[]])
-
-
-def first_row(group, columns):
-    """The row whose plain columns represent a group; all NULL for an empty one."""
-    return group[0] if group else [None] * len(columns)
 
 
 def aggregate(name, values):
