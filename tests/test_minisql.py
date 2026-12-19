@@ -103,6 +103,10 @@ class CoreTest(MiniSQLTest):
         with mock.patch.object(minisql, "run", side_effect=KeyboardInterrupt),                 mock.patch("builtins.print"):
             minisql.main(["SELECT * FROM students"])
 
+    def test_leading_zeros_stay_text(self):
+        self.assertEqual(self.rows("SELECT code FROM codes"), [["007"], ["012"], ["0"]])
+        self.assertEqual(self.rows("SELECT n FROM codes WHERE n > 0.5"), [[1.5], [10]])
+
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")

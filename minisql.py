@@ -26,7 +26,7 @@ KEYWORDS = ["SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "LIKE",
             "GROUP", "ORDER", "BY", "ASC", "DESC", "LIMIT", "AS"]
 TOKEN_RE = re.compile(r"\s*(?:(?P<num>-?\d+(?:\.\d+)?)|(?P<str>'(?:[^']|'')*')"
                       r"|(?P<name>[A-Za-z_][\w.]*)|(?P<sym><=|>=|!=|<>|[=<>(),*;])|(?P<bad>\S))")
-NUMBER_RE = re.compile(r"-?\d+(\.\d+)?")
+NUMBER_RE = re.compile(r"-?(0|[1-9]\d*)(\.\d+)?")  # Leading zeros mean an ID or code: keep text.
 LOG_RE = re.compile(r'(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+)[^"]*" (\d{3}) (\S+)'
                     r'(?: "([^"]*)" "([^"]*)")?')
 LOG_COLUMNS = ["ip", "time", "method", "path", "status", "bytes", "referrer", "agent"]
