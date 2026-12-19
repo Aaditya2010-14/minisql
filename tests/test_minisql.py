@@ -89,7 +89,7 @@ class CoreTest(MiniSQLTest):
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")
-        self.error("SELECT name FROM students s junk", "Expected the end of the query")
+        self.error("SELECT name FROM students junk", "Expected the end of the query")
         self.error("SELECT name FROM nowhere", "No table or file")
         self.error("SELECT * FROM '.'", "No table or file")
         self.error("SELECT * FROM blank", "empty")
@@ -188,8 +188,8 @@ class GroupTest(MiniSQLTest):
                          [[5, 4, 276, 45, 91, 69.0]])
 
     def test_aliases_and_order_by_alias(self):
-        columns, rows = self.query("SELECT city, COUNT(*) AS n FROM students s "
-                                   "GROUP BY s.city ORDER BY n DESC, city LIMIT 1")
+        columns, rows = self.query("SELECT city, COUNT(*) AS n FROM students "
+                                   "GROUP BY city ORDER BY n DESC, city LIMIT 1")
         self.assertEqual(columns, ["city", "n"])
         self.assertEqual(rows, [["Mumbai", 2]])
 

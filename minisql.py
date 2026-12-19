@@ -6,9 +6,9 @@ ip, time, method, path, status, bytes, referrer, agent; time sorts as YYYY-MM-DD
 Usage:  python minisql.py                  interactive prompt
         python minisql.py "SELECT ..."     run one query and exit
 
-SQL:    SELECT item [AS name], ... | * FROM table | 'path/to/file.csv' [[AS] alias]
+SQL:    SELECT item [AS name], ... | * FROM table | 'path/to/file.csv'
           [WHERE condition] [GROUP BY col, ...] [ORDER BY col [ASC|DESC], ...] [LIMIT n]
-        item: a column, alias.column, or COUNT(*), COUNT(col), SUM, AVG, MIN, MAX(col)
+        item: a column, or COUNT(*), COUNT(col), SUM, AVG, MIN, MAX(col)
         condition: = != < > <= >= LIKE (% any text, _ one character),
           combined with AND, OR, NOT and (...)
 Prompt: .tables [folder]   .help   .quit
@@ -101,15 +101,11 @@ def parse(text):
     """Turn query text into a statement dict; the parser never touches files."""
     tokens = tokenize(text)
     expect(tokens, "SELECT")
-    statement = {"items": None, "alias": None, "where": None, "limit": None}
+    statement = {"items": None, "where": None, "limit": None}
     if not accept(tokens, "*"):
         statement["items"] = parse_list(tokens, parse_item)
     expect(tokens, "FROM")
     statement["source"] = expect(tokens, "a table name or quoted path", ("name", "str"))
-    # A bare word after the table is an alias, unless it looks like a misspelled keyword.
-    word = str(tokens[0][1]).upper() if tokens and tokens[0][0] == "name" else "AS"
-    if accept(tokens, "AS") or not (word in KEYWORDS or len(word) > 2 and suggest(word, KEYWORDS)):
-        statement["alias"] = expect(tokens, "a table alias", ("name",))
     if accept(tokens, "WHERE"):
         statement["where"] = parse_expr(tokens)
     statement["group"] = parse_list(tokens, parse_term, "GROUP")
@@ -261,11 +257,10 @@ def infer_types(rows, width):
 def execute(statement):
     """Run a parsed SELECT and return (columns, rows, note); never prints."""
     table = load_table(statement["source"])
-    alias = statement["alias"]
-    columns = [alias + "." + name for name in table["columns"]] if alias else table["columns"]
+    columns = table["columns"]
     items = statement["items"] or [(("col", name), name) for name in columns]
     exprs = [expr for expr, _ in items]
-    labels = [label.split(".")[-1] for _, label in items]
+    labels = [label for _, label in items]
     where = statement["where"] or ("lit", True)
     # Output values are appended to each source row, so ORDER BY can name either kind of column.
     wide = columns + labels
@@ -320,13 +315,10 @@ def evaluate(expr, row, columns, group=()):
     if expr[0] == "lit":
         return expr[1]
     if expr[0] == "col":
-        key = expr[1].lower()
-        # A bare name also finds an aliased 'alias.name' column.
-        found = [i for i, name in enumerate(columns)
-                 if name.lower() == key or name.lower().endswith("." + key)]
-        if not found:
+        lowered = [name.lower() for name in columns]
+        if expr[1].lower() not in lowered:
             raise SQLError("Unknown column '%s'.%s" % (expr[1], suggest(expr[1], columns)))
-        return row[found[0]]
+        return row[lowered.index(expr[1].lower())]
     if expr[0] == "agg":
         return aggregate(expr[1], [evaluate(expr[2], member, columns) for member in group])
     args = [evaluate(arg, row, columns) for arg in expr[2:]]
