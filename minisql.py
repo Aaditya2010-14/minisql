@@ -11,6 +11,7 @@ SQL:    SELECT item [AS name], ... | * FROM table | 'path/to/file.csv'
         item: a column, or COUNT(*), COUNT(col), SUM, AVG, MIN, MAX(col)
         condition: = != < > <= >= LIKE (% any text, _ one character),
           combined with AND, OR, NOT and (...)
+        "double quotes" name a column with spaces or a keyword name, e.g. "first name"
 Prompt: .tables [folder]   .help   .quit
 """
 import csv

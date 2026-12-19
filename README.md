@@ -23,7 +23,7 @@ Run the tests from the repository root:
 python -m unittest
 ```
 
-**Line count:** `python sprint_count.py` reports **292 / 300** for `minisql.py`, the only source file.
+**Line count:** the organisers' `sprint_count.py` reports **297 / 300** for `minisql.py`, the only source file. The counter is not committed; it is listed in `.gitignore`, so it never counts as one of our files.
 
 ## Ten queries to try (run them from `samples/`)
 
@@ -69,7 +69,9 @@ The last one shows the error style: `Error: Unknown column 'nmae'. Did you mean 
   - `ORDER BY col [ASC|DESC], ...` (by a column, an alias or an aggregate)
   - `LIMIT n`
   - Keywords ignore case, strings use single quotes, and a trailing `;` is optional.
-- **Types are per column.** A column is numeric when every non-empty value is a number; otherwise it is text. Empty cells are NULL.
+  - Column names with spaces or keyword names go in double quotes: `SELECT "first name", "order" FROM t`.
+- **Types are per column.** A column is numeric when every non-empty value is a plain number; otherwise it is text. Values with leading zeros (`007`), `1e5`, `nan` and `1,000` count as text. Empty cells are NULL.
+- **NULL follows SQL rules.** A comparison with NULL is unknown, so `NOT marks > 60` does not return rows where `marks` is empty.
 - **Messy CSVs.** The Excel byte-order mark is handled, and files that aren't valid UTF-8 are read as latin-1. Blank headers become `col1`, `col2` and repeated headers get `_2`, `_3`.
 - **Errors never crash.** Every problem is one plain line, with "did you mean" for misspelled keywords, columns, tables and commands.
 
@@ -80,6 +82,8 @@ The last one shows the error style: `Error: Unknown column 'nmae'. Did you mean 
 - There are no joins, writes, subqueries, `DISTINCT`, `HAVING` or `IS NULL`.
 - Excel, Word and PDF files aren't supported.
 - Comparing a text column with a number is an error rather than a silent false.
+- Aggregates cannot be nested: `MAX(COUNT(*))` is not rejected and gives a meaningless result.
+- `ORDER BY 1` (sorting by column position) is not supported: the number is treated as a constant, so the rows stay unsorted. Name the column instead.
 - Log times keep the server's local time; the timezone offset is ignored.
 
 ## Key decisions
@@ -87,7 +91,7 @@ The last one shows the error style: `Error: Unknown column 'nmae'. Did you mean 
 - **Why CSV and logs:** they are the two plain-text tables almost everyone has on their laptop. Access logs are the headline feature: questions such as "which pages fail most" normally need `awk` or a log tool, and here they are one SQL line.
 - **Why not Excel and Word:** we built Excel first-sheet support on a branch. It came to 311 lines, so we deleted it rather than go over 300 or compress the code. Word tables were cut for the same reason.
 - **Why not PDF:** a PDF stores drawing instructions, not tables, and reliable extraction is far beyond 300 lines.
-- **Why per-column typing:** values are typed per column, not per cell, so a column of numbers sorts as numbers. An ID column like `007` stays text if any value isn't numeric, and one stray value can't make a column half text and half numbers.
+- **Why per-column typing:** values are typed per column, not per cell, so a column of numbers sorts as numbers. One stray value can't make a column half text and half numbers, and codes with leading zeros like `007` stay text.
 - **What was cut to stay under 300 lines:**
   - INNER and LEFT JOIN, and table aliases
   - INSERT, UPDATE and DELETE

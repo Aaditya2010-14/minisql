@@ -19,18 +19,17 @@ SELECT path, COUNT(*) AS errors FROM 'access.log' WHERE status >= 500 GROUP BY p
 
 - **Regular expressions:**
   - `TOKEN_RE` recognises every token kind.
-  - `NUMBER_RE` decides whether a cell is numeric.
+  - `NUMBER_RE` decides whether a cell is numeric. It rejects leading zeros, so codes like `007` stay text.
   - `LOG_RE` matches one access-log line.
 - **Dicts that replace if/else chains:**
   - `COMPARE` maps `=`, `<`, `LIKE` and the other comparisons to functions, mostly from the `operator` module.
-  - `LOGIC` does the same for `AND`, `OR` and `NOT`.
   - `AGGREGATES` maps `COUNT`, `SUM` and the others to `len`, `sum`, `statistics.fmean`, `min` and `max`.
 - **`KEYWORDS`** is used only for "did you mean" hints.
 - **`SQLError`** is the one exception type for problems the user can fix.
 
 ### Stage 1: tokenize(text)
 
-The `TOKEN_RE` regex scans left to right and returns `(kind, value)` pairs. Numbers become `int` or `float`, and quoted strings lose their quotes. An unmatched `'` or a stray character raises `SQLError` straight away.
+The `TOKEN_RE` regex scans left to right and returns `(kind, value)` pairs. Numbers become `int` or `float`, and quoted strings lose their quotes. A `"double-quoted"` name becomes a `qname` token: a column name that is never mistaken for a keyword, so `"first name"` and `"order"` work. A leading byte-order mark, which PowerShell adds to piped text, is ignored. An unmatched `'` or a stray character raises `SQLError` straight away.
 
 Trace (first tokens): `[("name","SELECT"), ("name","path"), ("sym",","), ("name","COUNT"), ("sym","("), ("sym","*"), ...]`. Keywords are left as names. The parser compares them without regard to case, so a column that happens to be called `count` still works.
 
@@ -75,7 +74,7 @@ Trace: 200 rows of `[ip, time, method, path, status, bytes, referrer, agent]`, w
 5. **ORDER BY.** Run one stable sort per key, starting from the last key. `sort_key` keeps NULLs last in both directions. Because the output values are appended to the source row, ORDER BY can name a source column, an alias (`errors`) or an aggregate written out again.
 6. **LIMIT, then cut each row back to the output columns.**
 
-`evaluate(expr, row, columns, group)` is the one recursive function for every expression kind. For comparisons, NULL never matches and text is never silently compared with a number.
+`evaluate(expr, row, columns, group)` is the one recursive function for every expression kind. It uses SQL's three-valued logic: a comparison with NULL gives unknown (`None`), `NOT` of unknown stays unknown, one true value decides `OR` and one false value decides `AND`. WHERE keeps only rows that are definitely true. Text is never silently compared with a number.
 
 Trace: rows with status >= 500 are grouped by path, then counted, sorted by `errors` descending and cut to 2. The result is `(["path","errors"], [["/checkout",14], ["/static/logo.png",2]], "from access.log, 2 malformed lines skipped")`.
 
