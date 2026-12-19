@@ -214,7 +214,13 @@ def read_csv(path):
         records = read_records(path, "latin-1")  # Every byte is valid latin-1, so this cannot fail.
     if not records:
         raise SQLError("File '%s' is empty." % path)
-    columns = [header.strip() for header in records[0]]
+    # Blank headers become col1, col2... and repeats get _2, _3, so every column can be named.
+    columns, seen = [], []
+    for index, header in enumerate(records[0], start=1):
+        base = header.strip() or "col%d" % index
+        seen.append(base.lower())
+        count = seen.count(base.lower())
+        columns.append(base if count == 1 else "%s_%d" % (base, count))
     for number, record in enumerate(records[1:], start=2):
         if len(record) != len(columns):
             message = "Row %d of '%s' has %d fields, not %d."

@@ -93,6 +93,11 @@ class CoreTest(MiniSQLTest):
         self.error("SELECT * FROM data/x.csv", "File paths need 'single quotes'")
         self.error("SELECT id FROM students WHERE " + "(" * 3000, "nested too deeply")
 
+    def test_header_cleanup(self):
+        columns, rows = self.query("SELECT * FROM headers")
+        self.assertEqual(columns, ["city", "col2", "city_2", "City_3"])
+        self.assertEqual(self.rows("SELECT city_2, col2 FROM headers"), [["Mumbai", "x"]])
+
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")
