@@ -259,10 +259,8 @@ def run(text):
 def main(argv):
     """Run one-shot mode when a query is given, otherwise the interactive prompt."""
     if argv:
-        output, ok = run(" ".join(argv))
-        print(output)
-        return 0 if ok else 1
-    print("minisql: type .help for help, .quit to exit")
+        print(run(" ".join(argv))[0])
+        return
     try:
         line = input("minisql> ").strip()
         while line != ".quit":
@@ -271,8 +269,7 @@ def main(argv):
             line = input("minisql> ").strip()
     except (EOFError, KeyboardInterrupt):
         print()
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    main(sys.argv[1:])
