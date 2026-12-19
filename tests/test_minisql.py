@@ -110,6 +110,9 @@ class CoreTest(MiniSQLTest):
     def test_unicode_column_names(self):
         self.assertEqual(self.rows("SELECT Größe FROM unicode WHERE Ünit = 'kg'"), [[5]])
 
+    def test_leading_byte_order_mark_is_ignored(self):
+        self.assertEqual(self.rows("﻿SELECT id FROM students LIMIT 1"), [[1]])
+
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")
