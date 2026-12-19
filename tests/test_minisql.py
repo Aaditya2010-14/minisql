@@ -118,6 +118,9 @@ class CoreTest(MiniSQLTest):
         self.assertIn("found 'SELECT'.", output)
         self.assertNotIn("Did you mean", output)
 
+    def test_help_ignores_its_argument(self):
+        self.assertEqual(minisql.run(".help extra words"), minisql.run(".help"))
+
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")

@@ -260,7 +260,8 @@ def log_time(text):
 def infer_types(rows, width):
     """Make a column numeric only if every non-empty value in it is a number.
 
-    Types are decided per column, not per cell, so '007' stays text if any value is non-numeric.
+    Types are decided per column, not per cell, so one stray word keeps a whole column text
+    and a column never ends up half numbers, half strings.
     """
     for index in range(width):
         values = [row[index] for row in rows if row[index] is not None]
@@ -377,7 +378,7 @@ def format_cell(value):
 
 # ---- Stage 6: main: the only place errors are caught and printed -----------------------
 
-def show_help(folder):
+def show_help(unused_argument):
     """The .help command: the module docstring doubles as the help text."""
     return __doc__.strip()
 
