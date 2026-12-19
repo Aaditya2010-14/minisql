@@ -4,7 +4,9 @@ Usage:  python minisql.py                  interactive prompt
         python minisql.py "SELECT ..."     run one query and exit
 
 SQL:    SELECT col, ... | * FROM table | 'path/to/file.csv' [WHERE condition]
-        condition: = != < > <= >= LIKE (% any text, _ one character) combined with AND, OR, NOT and (...)
+          [ORDER BY col [ASC|DESC], ...] [LIMIT n]
+        condition: = != < > <= >= LIKE (% any text, _ one character),
+          combined with AND, OR, NOT and (...)
 Prompt: .tables [folder]   .help   .quit
 """
 import csv
@@ -14,7 +16,8 @@ import os
 import re
 import sys
 
-KEYWORDS = ["SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "LIKE"]
+KEYWORDS = ["SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "LIKE",
+            "ORDER", "BY", "ASC", "DESC", "LIMIT"]
 TOKEN_RE = re.compile(r"\s*(?:(?P<num>-?\d+(?:\.\d+)?)|(?P<str>'(?:[^']|'')*')"
                       r"|(?P<name>[A-Za-z_][\w.]*)|(?P<sym><=|>=|!=|<>|[=<>(),*;])|(?P<bad>\S))")
 NUMBER_RE = re.compile(r"-?\d+(\.\d+)?")
@@ -88,7 +91,7 @@ def parse(text):
     """Turn query text into a statement dict; the parser never touches files."""
     tokens = tokenize(text)
     expect(tokens, "SELECT")
-    statement = {"items": None, "where": None}
+    statement = {"items": None, "where": None, "order": [], "limit": None}
     if not accept(tokens, "*"):
         statement["items"] = [parse_expr(tokens)]
         while accept(tokens, ","):
@@ -97,6 +100,15 @@ def parse(text):
     statement["source"] = expect(tokens, "a table name or quoted path", ("name", "str"))
     if accept(tokens, "WHERE"):
         statement["where"] = parse_expr(tokens)
+    if accept(tokens, "ORDER"):
+        expect(tokens, "BY")
+        statement["order"] = [parse_order_item(tokens)]
+        while accept(tokens, ","):
+            statement["order"].append(parse_order_item(tokens))
+    if accept(tokens, "LIMIT"):
+        statement["limit"] = expect(tokens, "a number", ("num",))
+        if not isinstance(statement["limit"], int) or statement["limit"] < 0:
+            raise SQLError("LIMIT needs a whole number of 0 or more.")
     accept(tokens, ";")
     if tokens:
         expect(tokens, "the end of the query", ("end",))
@@ -116,6 +128,11 @@ def parse_expr(tokens, level=0):
     while accept(tokens, word):
         expr = ("op", word, expr, parse_expr(tokens, level + 1))
     return expr
+
+
+def parse_order_item(tokens):
+    """Parse one ORDER BY entry into (expression, descending)."""
+    return parse_term(tokens), accept(tokens, "ASC", "DESC") == "DESC"
 
 
 def parse_term(tokens):
@@ -178,12 +195,26 @@ def execute(statement):
     columns = table["columns"]
     items = statement["items"] or [("col", column) for column in columns]
     where = statement["where"] or ("lit", True)
+    labels = [str(expr[1]) for expr in items]
+    # Output values are appended to each source row, so ORDER BY can name either kind of column.
+    wide = columns + labels
+    order = [expr for expr, _ in statement["order"]]
     # One pass over a row of NULLs resolves every column name, so typos fail even on empty tables.
-    for expr in items + [where]:
-        evaluate(expr, [None] * len(columns), columns)
+    for expr in items + [where] + order:
+        evaluate(expr, [None] * len(wide), wide)
     rows = [row for row in table["rows"] if evaluate(where, row, columns)]
-    result = [[evaluate(expr, row, columns) for expr in items] for row in rows]
-    return [str(expr[1]) for expr in items], result, "from %s" % table["name"]
+    rows = [row + [evaluate(expr, row, columns) for expr in items] for row in rows]
+    # Stable sorts applied from the last key to the first give a correct multi-column order.
+    for expr, descending in reversed(statement["order"]):
+        rows.sort(key=lambda row: sort_key(evaluate(expr, row, wide), descending),
+                  reverse=descending)
+    result = [row[len(columns):] for row in rows[:statement["limit"]]]
+    return labels, result, "from %s" % table["name"]
+
+
+def sort_key(value, descending):
+    """Sort NULLs after every real value in either direction, instead of failing to compare."""
+    return ((value is None) != descending, 0 if value is None else value)
 
 
 def evaluate(expr, row, columns):

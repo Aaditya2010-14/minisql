@@ -116,5 +116,29 @@ class WhereTest(MiniSQLTest):
         self.error("SELECT a FROM empty WHERE nope = 1", "Unknown column 'nope'")
 
 
+class OrderLimitTest(MiniSQLTest):
+
+    def test_order_by_number_desc(self):
+        self.assertEqual(self.rows("SELECT id FROM students ORDER BY marks DESC"),
+                         [[1], [3], [5], [2], [4]])
+
+    def test_order_by_several_columns(self):
+        self.assertEqual(self.rows("SELECT id FROM students ORDER BY city, marks DESC"),
+                         [[4], [5], [2], [1], [3]])
+
+    def test_order_by_text_asc(self):
+        self.assertEqual(self.rows("SELECT name FROM students ORDER BY name ASC")[0], ["Asha"])
+
+    def test_limit(self):
+        self.assertEqual(self.rows("SELECT id FROM students ORDER BY id DESC LIMIT 2"), [[5], [4]])
+        self.assertEqual(self.rows("SELECT id FROM students LIMIT 0"), [])
+
+    def test_order_limit_errors(self):
+        self.error("SELECT id FROM students ORDER marks", "Expected BY")
+        self.error("SELECT id FROM students ORDER BY nmae", "Unknown column")
+        self.error("SELECT id FROM students LIMIT 2.5", "whole number")
+        self.error("SELECT id FROM students LIMIT", "Expected a number")
+
+
 if __name__ == "__main__":
     unittest.main()
