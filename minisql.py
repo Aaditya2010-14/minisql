@@ -161,7 +161,10 @@ def load_table(name):
     if not os.path.splitext(path)[1]:
         path += ".csv"
     if not os.path.isfile(path):
-        raise SQLError("No table or file named '%s'." % name)
+        folder = os.path.dirname(path) or "."
+        options = data_files(folder) if os.path.isdir(folder) else []
+        options += [os.path.splitext(option)[0] for option in options]
+        raise SQLError("No table or file named '%s'.%s" % (name, suggest(name, options)))
     if path.lower().endswith(".log"):
         columns, rows, skipped = read_log(path)
     else:
@@ -259,7 +262,7 @@ def evaluate(expr, row, columns):
     if expr[0] == "col":
         lowered = [column.lower() for column in columns]
         if expr[1].lower() not in lowered:
-            raise SQLError("Unknown column '%s'." % expr[1])
+            raise SQLError("Unknown column '%s'.%s" % (expr[1], suggest(expr[1], columns)))
         return row[lowered.index(expr[1].lower())]
     args = [evaluate(arg, row, columns) for arg in expr[2:]]
     if expr[1] in LOGIC:
@@ -304,10 +307,14 @@ def show_help(folder):
     return __doc__.strip()
 
 
+def data_files(folder):
+    """List the files in folder that minisql can query."""
+    return sorted(name for name in os.listdir(folder) if name.lower().endswith((".csv", ".log")))
+
+
 def show_tables(folder):
     """The .tables command: list the data files in a folder."""
-    names = os.listdir(os.path.expanduser(folder or "."))
-    return "\n".join(sorted(name for name in names if name.lower().endswith(".csv")))
+    return "\n".join(data_files(os.path.expanduser(folder or ".")))
 
 
 COMMANDS = {".help": show_help, ".tables": show_tables}

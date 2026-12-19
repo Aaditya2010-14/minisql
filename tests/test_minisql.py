@@ -75,6 +75,17 @@ class CoreTest(MiniSQLTest):
     def test_keyword_typo_hint(self):
         self.error("SELECT name FORM students", "Did you mean 'FROM'?")
 
+    def test_did_you_mean(self):
+        self.error("SELECT nmae FROM students", "Unknown column 'nmae'. Did you mean 'name'?")
+        self.error("SELECT * FROM studnets", "Did you mean 'students'?")
+        self.error("SELECT * FROM 'acess.log'", "Did you mean 'access.log'?")
+        self.error("SELECT * FROM 'no/such/dir/x.csv'", "No table or file")
+        self.error("SELECT name FROM students WHER marks > 1", "Did you mean 'WHERE'?")
+        self.error(".tabels", "Did you mean '.tables'?")
+
+    def test_tables_lists_logs(self):
+        self.assertIn("access.log", minisql.run(".tables")[0])
+
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")
