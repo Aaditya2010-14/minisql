@@ -148,6 +148,11 @@ class WhereTest(MiniSQLTest):
         self.assertEqual(self.rows("SELECT id FROM students WHERE marks LIKE '9_'"), [[1]])
         self.assertEqual(self.rows("SELECT id FROM students WHERE name LIKE 'a.%'"), [])
 
+    def test_long_values_are_cut_in_errors(self):
+        output = minisql.run("SELECT id FROM students WHERE marks = '%s'" % ("x" * 100000))[0]
+        self.assertIn("Cannot compare text with a number", output)
+        self.assertLess(len(output), 200)
+
     def test_where_errors(self):
         self.error("SELECT id FROM students WHERE name > 5", "Cannot compare text with a number")
         self.error("SELECT id FROM students WHERE (marks > 5", "Expected )")

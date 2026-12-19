@@ -345,7 +345,7 @@ def evaluate(expr, row, columns, group=()):
     if None in args:
         return False  # NULL never matches a comparison.
     if expr[1] != "LIKE" and isinstance(args[0], str) != isinstance(args[1], str):
-        raise SQLError("Cannot compare text with a number (%r and %r)." % tuple(args))
+        raise SQLError("Cannot compare text with a number (%.40r and %.40r)." % tuple(args))
     return COMPARE[expr[1]](*args)
 
 
