@@ -41,7 +41,6 @@ def like(text, pattern):
 COMPARE = {"=": operator.eq, "!=": operator.ne, "<>": operator.ne, "<": operator.lt,
            ">": operator.gt, "<=": operator.le, ">=": operator.ge, "LIKE": like}
 AGGREGATES = {"COUNT": len, "SUM": sum, "AVG": statistics.fmean, "MIN": min, "MAX": max}
-LOGIC = {"AND": operator.and_, "OR": operator.or_, "NOT": operator.not_}
 
 
 class SQLError(Exception):
@@ -341,10 +340,16 @@ def evaluate(expr, row, columns, group=()):
     if expr[0] == "agg":
         return aggregate(expr[1], [evaluate(expr[2], member, columns) for member in group])
     args = [evaluate(arg, row, columns) for arg in expr[2:]]
-    if expr[1] in LOGIC:
-        return LOGIC[expr[1]](*[bool(arg) for arg in args])
+    # SQL logic has three values: a comparison with NULL is unknown (None), not false.
+    if expr[1] == "NOT":
+        return None if args[0] is None else not args[0]
+    if expr[1] in ("AND", "OR"):
+        decisive = expr[1] == "OR"  # One true value decides OR; one false value decides AND.
+        if decisive in [bool(arg) for arg in args if arg is not None]:
+            return decisive
+        return None if None in args else not decisive
     if None in args:
-        return False  # NULL never matches a comparison.
+        return None
     if expr[1] != "LIKE" and isinstance(args[0], str) != isinstance(args[1], str):
         raise SQLError("Cannot compare text with a number (%.40r and %.40r)." % tuple(args))
     return COMPARE[expr[1]](*args)

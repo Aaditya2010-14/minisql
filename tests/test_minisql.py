@@ -147,6 +147,15 @@ class WhereTest(MiniSQLTest):
                "AND NOT marks < 50")
         self.assertEqual(self.rows(sql), [["Asha"], ["Meera"], ["Kabir"]])
 
+    def test_null_logic_is_three_valued(self):
+        self.assertEqual(self.rows("SELECT id FROM students WHERE NOT marks > 60"), [[2]])
+        self.assertEqual(self.rows("SELECT id FROM students WHERE NOT (marks > 60 AND id > 3)"),
+                         [[1], [2], [3]])
+        self.assertEqual(self.rows("SELECT id FROM students WHERE marks > 1000 OR city = 'Delhi'"),
+                         [[4]])
+        self.assertEqual(self.rows("SELECT id FROM students WHERE NOT (marks < 0 OR id = 1)"),
+                         [[2], [3], [5]])
+
     def test_text_equality_is_exact(self):
         self.assertEqual(self.rows("SELECT id FROM students WHERE city = 'pune'"), [])
 
