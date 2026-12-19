@@ -1,0 +1,93 @@
+"""Tests for minisql. Run from the repository root with: python -m unittest"""
+import os
+import unittest
+
+import minisql
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+
+
+class MiniSQLTest(unittest.TestCase):
+    """Runs queries from inside tests/fixtures so bare table names resolve."""
+
+    def setUp(self):
+        self.old_dir = os.getcwd()
+        os.chdir(FIXTURES)
+
+    def tearDown(self):
+        os.chdir(self.old_dir)
+
+    def query(self, sql):
+        """Return (columns, rows) for a query."""
+        columns, rows, _ = minisql.execute(minisql.parse(minisql.tokenize(sql)))
+        return columns, rows
+
+    def rows(self, sql):
+        return self.query(sql)[1]
+
+    def error(self, sql, expected):
+        """Assert that sql fails with a one-line message containing expected."""
+        output, ok = minisql.safe_run(sql)
+        self.assertFalse(ok, output)
+        self.assertIn(expected, output)
+        self.assertNotIn("\n", output)
+        self.assertNotIn("unexpected problem", output)
+
+
+class CoreTest(MiniSQLTest):
+
+    def test_select_columns(self):
+        self.assertEqual(self.rows("SELECT name, marks FROM students")[:2], [["Asha", 91], ["Ravi", 45]])
+
+    def test_select_star_and_bom_header(self):
+        columns, rows = self.query("SELECT * FROM students")
+        self.assertEqual(columns, ["id", "name", "city", "marks"])
+        self.assertEqual(len(rows), 5)
+
+    def test_quoted_path_and_semicolon(self):
+        path = os.path.join(FIXTURES, "students.csv").replace(os.sep, "\\")
+        self.assertEqual(self.rows("select id from '%s';" % path)[0], [1])
+
+    def test_types_and_nulls(self):
+        self.assertEqual(self.rows("SELECT marks FROM students")[3], [None])
+
+    def test_empty_table(self):
+        self.assertEqual(self.query("SELECT a FROM empty"), (["a"], []))
+
+    def test_render_aligns_numbers_and_nulls(self):
+        output = minisql.run_line("SELECT name, marks FROM students")
+        lines = output.splitlines()
+        self.assertEqual(lines[0], "name  | marks")
+        self.assertEqual(lines[2], "Asha  |    91")
+        self.assertEqual(lines[5], "arjun |")
+        self.assertEqual(lines[-1], "(5 rows from students)")
+
+    def test_format_cell(self):
+        self.assertEqual(minisql.format_cell(1234.5000000001), "1234.5")
+        self.assertEqual(minisql.format_cell(3.0), "3")
+        self.assertEqual(minisql.format_cell("a\n  b"), "a b")
+        self.assertEqual(minisql.format_cell("x" * 50), "x" * 37 + "...")
+
+    def test_clean_headers(self):
+        self.assertEqual(minisql.clean_headers([" a ", "", "a"]), ["a", "col2", "a_2"])
+
+    def test_dot_commands(self):
+        self.assertIn("students.csv", minisql.run_line(".tables"))
+        self.assertIn("SELECT", minisql.run_line(".help"))
+
+    def test_errors(self):
+        self.error("SELECT name FROM 'oops", "Unclosed quote")
+        self.error("SELECT name", "Expected FROM but found the end")
+        self.error("SELECT name FROM students junk", "Unexpected text")
+        self.error("SELECT name FROM nowhere", "No table or file")
+        self.error("SELECT * FROM '.'", "folder")
+        self.error("SELECT * FROM blank", "empty")
+        self.error("SELECT * FROM ragged", "has 3 fields")
+        self.error("SELECT nmae FROM students", "Unknown column 'nmae'")
+        self.error("DROP students", "Unknown command")
+        self.error(".bogus", "Unknown command")
+        self.error("SELECT # FROM x", "Unexpected character")
+
+
+if __name__ == "__main__":
+    unittest.main()
