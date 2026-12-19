@@ -1,6 +1,7 @@
 """Tests for minisql. Run from the repository root with: python -m unittest"""
 import os
 import unittest
+from unittest import mock
 
 import minisql
 
@@ -97,6 +98,10 @@ class CoreTest(MiniSQLTest):
         columns, rows = self.query("SELECT * FROM headers")
         self.assertEqual(columns, ["city", "col2", "city_2", "City_3"])
         self.assertEqual(self.rows("SELECT city_2, col2 FROM headers"), [["Mumbai", "x"]])
+
+    def test_ctrl_c_in_one_shot_mode_exits_quietly(self):
+        with mock.patch.object(minisql, "run", side_effect=KeyboardInterrupt),                 mock.patch("builtins.print"):
+            minisql.main(["SELECT * FROM students"])
 
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")

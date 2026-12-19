@@ -417,10 +417,10 @@ def main(argv):
     """Run one-shot mode when a query is given, otherwise the interactive prompt."""
     # Windows consoles cannot print every character; show '?' instead of crashing on output.
     sys.stdout.reconfigure(errors="replace")
-    if argv:
-        print(run(" ".join(argv))[0])
-        return
     try:
+        if argv:
+            print(run(" ".join(argv))[0])
+            return
         line = input("minisql> ").strip()
         while line != ".quit":
             if line:
