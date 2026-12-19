@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# minisql
+sprint_count.py
+.vscode/
+.idea/
+*.swp
+.DS_Store
