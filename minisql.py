@@ -51,7 +51,7 @@ class SQLError(Exception):
 def suggest(word, options):
     """Return a ' Did you mean ...?' hint when word is close to one of the options."""
     close = difflib.get_close_matches(word, options, n=1)
-    return " Did you mean '%s'?" % close[0] if close else ""
+    return " Did you mean '%s'?" % close[0] if close and close[0] != word else ""
 
 
 def to_number(text):

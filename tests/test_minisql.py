@@ -113,6 +113,11 @@ class CoreTest(MiniSQLTest):
     def test_leading_byte_order_mark_is_ignored(self):
         self.assertEqual(self.rows("﻿SELECT id FROM students LIMIT 1"), [[1]])
 
+    def test_no_hint_for_a_correct_keyword(self):
+        output = minisql.run("SELECT * FROM students; SELECT * FROM students")[0]
+        self.assertIn("found 'SELECT'.", output)
+        self.assertNotIn("Did you mean", output)
+
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")
