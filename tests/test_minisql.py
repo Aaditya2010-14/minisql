@@ -225,5 +225,14 @@ class GroupTest(MiniSQLTest):
         self.error("SELECT COUNT(* FROM students", "Expected )")
 
 
+class RepositoryTest(unittest.TestCase):
+
+    def test_sample_files_are_present(self):
+        """A '*.log' ignore rule once kept these out of git; a clone must have them."""
+        root = os.path.dirname(FIXTURES)
+        for path in ("fixtures/access.log", "../samples/access.log", "../samples/students.csv"):
+            self.assertTrue(os.path.isfile(os.path.join(root, path)), path)
+
+
 if __name__ == "__main__":
     unittest.main()
