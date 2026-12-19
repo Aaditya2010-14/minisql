@@ -4,7 +4,7 @@ Usage:  python minisql.py                  interactive prompt
         python minisql.py "SELECT ..."     run one query and exit
 
 SQL:    SELECT col, ... | * FROM table | 'path/to/file.csv' [WHERE condition]
-        condition: = != < > <= >=  combined with AND, OR, NOT and (...)
+        condition: = != < > <= >= LIKE (% any text, _ one character) combined with AND, OR, NOT and (...)
 Prompt: .tables [folder]   .help   .quit
 """
 import csv
@@ -14,12 +14,20 @@ import os
 import re
 import sys
 
-KEYWORDS = ["SELECT", "FROM", "WHERE", "AND", "OR", "NOT"]
+KEYWORDS = ["SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "LIKE"]
 TOKEN_RE = re.compile(r"\s*(?:(?P<num>-?\d+(?:\.\d+)?)|(?P<str>'(?:[^']|'')*')"
                       r"|(?P<name>[A-Za-z_][\w.]*)|(?P<sym><=|>=|!=|<>|[=<>(),*;])|(?P<bad>\S))")
 NUMBER_RE = re.compile(r"-?\d+(\.\d+)?")
+
+
+def like(text, pattern):
+    """SQL LIKE: % matches any run of characters and _ matches exactly one."""
+    regex = re.escape(str(pattern)).replace("%", ".*").replace("_", ".")
+    return re.fullmatch(regex, str(text), re.DOTALL) is not None
+
+
 COMPARE = {"=": operator.eq, "!=": operator.ne, "<>": operator.ne, "<": operator.lt,
-           ">": operator.gt, "<=": operator.le, ">=": operator.ge}
+           ">": operator.gt, "<=": operator.le, ">=": operator.ge, "LIKE": like}
 LOGIC = {"AND": operator.and_, "OR": operator.or_, "NOT": operator.not_}
 
 
@@ -192,7 +200,7 @@ def evaluate(expr, row, columns):
         return LOGIC[expr[1]](*[bool(arg) for arg in args])
     if None in args:
         return False  # NULL never matches a comparison.
-    if isinstance(args[0], str) != isinstance(args[1], str):
+    if expr[1] != "LIKE" and isinstance(args[0], str) != isinstance(args[1], str):
         raise SQLError("Cannot compare text with a number (%r and %r)." % tuple(args))
     return COMPARE[expr[1]](*args)
 

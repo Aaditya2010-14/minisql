@@ -104,6 +104,12 @@ class WhereTest(MiniSQLTest):
     def test_text_equality_is_exact(self):
         self.assertEqual(self.rows("SELECT id FROM students WHERE city = 'pune'"), [])
 
+    def test_like(self):
+        self.assertEqual(self.rows("SELECT name FROM students WHERE name LIKE 'A%'"), [["Asha"]])
+        self.assertEqual(self.rows("SELECT name FROM students WHERE name LIKE '_avi'"), [["Ravi"]])
+        self.assertEqual(self.rows("SELECT id FROM students WHERE marks LIKE '9_'"), [[1]])
+        self.assertEqual(self.rows("SELECT id FROM students WHERE name LIKE 'a.%'"), [])
+
     def test_where_errors(self):
         self.error("SELECT id FROM students WHERE name > 5", "Cannot compare text with a number")
         self.error("SELECT id FROM students WHERE (marks > 5", "Expected )")
