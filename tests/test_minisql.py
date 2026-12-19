@@ -107,6 +107,9 @@ class CoreTest(MiniSQLTest):
         self.assertEqual(self.rows("SELECT code FROM codes"), [["007"], ["012"], ["0"]])
         self.assertEqual(self.rows("SELECT n FROM codes WHERE n > 0.5"), [[1.5], [10]])
 
+    def test_unicode_column_names(self):
+        self.assertEqual(self.rows("SELECT Größe FROM unicode WHERE Ünit = 'kg'"), [[5]])
+
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")
