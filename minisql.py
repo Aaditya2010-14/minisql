@@ -24,8 +24,10 @@ import sys
 
 KEYWORDS = ["SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "LIKE",
             "GROUP", "ORDER", "BY", "ASC", "DESC", "LIMIT", "AS"]
+# "Double quotes" name a column with spaces or a keyword name; it is never read as a keyword.
 TOKEN_RE = re.compile(r"\s*(?:(?P<num>-?\d+(?:\.\d+)?)|(?P<str>'(?:[^']|'')*')"
-                      r"|(?P<name>[^\W\d][\w.]*)|(?P<sym><=|>=|!=|<>|[=<>(),*;])|(?P<bad>\S))")
+                      r"|(?P<qname>\"[^\"]*\")|(?P<name>[^\W\d][\w.]*)"
+                      r"|(?P<sym><=|>=|!=|<>|[=<>(),*;])|(?P<bad>\S))")
 NUMBER_RE = re.compile(r"-?(0|[1-9]\d*)(\.\d+)?")  # Leading zeros mean an ID or code: keep text.
 LOG_RE = re.compile(r'(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+)[^"]*" (\d{3}) (\S+)'
                     r'(?: "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)")?')  # Agents may hold \" escapes.
@@ -73,7 +75,7 @@ def tokenize(text):
             raise SQLError("Unexpected '%s'.%s" % (value, hint))
         if kind == "num":
             value = to_number(value)
-        if kind == "str":
+        if kind in ("str", "qname"):
             value = value[1:-1].replace("''", "'")
         tokens.append((kind, value))
     return tokens
@@ -154,7 +156,7 @@ def parse_item(tokens):
     """Parse one SELECT item into (expression, heading), using AS for the heading if given."""
     expr = parse_expr(tokens)
     if accept(tokens, "AS"):
-        return expr, expect(tokens, "a column alias", ("name",))
+        return expr, expect(tokens, "a column alias", ("name", "qname"))
     return expr, label_of(expr)
 
 
@@ -178,7 +180,7 @@ def parse_term(tokens):
         return expr
     if tokens and tokens[0][0] in ("num", "str"):
         return ("lit", tokens.pop(0)[1])
-    name = expect(tokens, "a column name", ("name",))
+    name = expect(tokens, "a column name", ("name", "qname"))
     if name.upper() in AGGREGATES and accept(tokens, "("):
         arg = ("lit", "*") if accept(tokens, "*") else parse_expr(tokens)
         expect(tokens, ")")

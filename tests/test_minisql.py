@@ -121,6 +121,13 @@ class CoreTest(MiniSQLTest):
     def test_help_ignores_its_argument(self):
         self.assertEqual(minisql.run(".help extra words"), minisql.run(".help"))
 
+    def test_double_quoted_column_names(self):
+        rows = self.rows('SELECT "first name", "order" AS "sort key" FROM spaced ORDER BY "order"')
+        self.assertEqual(rows, [["Ravi", 1], ["Asha", 2]])
+        self.assertEqual(self.query('SELECT "order" AS "sort key" FROM spaced')[0], ["sort key"])
+        self.assertEqual(self.rows("SELECT \"first name\" FROM spaced WHERE \"order\" = 1"),
+                         [["Ravi"]])
+
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")
