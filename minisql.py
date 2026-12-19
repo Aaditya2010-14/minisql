@@ -1,5 +1,8 @@
 """minisql: SQL for any CSV file or web server log on your laptop. Standard library only.
 
+A .log file is read as a web server access log (Common or Combined Log Format) with columns
+ip, time, method, path, status, bytes, referrer, agent; time sorts as YYYY-MM-DD HH:MM:SS.
+
 Usage:  python minisql.py                  interactive prompt
         python minisql.py "SELECT ..."     run one query and exit
 
@@ -10,6 +13,7 @@ SQL:    SELECT col, ... | * FROM table | 'path/to/file.csv' [WHERE condition]
 Prompt: .tables [folder]   .help   .quit
 """
 import csv
+import datetime
 import difflib
 import operator
 import os
@@ -21,6 +25,9 @@ KEYWORDS = ["SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "LIKE",
 TOKEN_RE = re.compile(r"\s*(?:(?P<num>-?\d+(?:\.\d+)?)|(?P<str>'(?:[^']|'')*')"
                       r"|(?P<name>[A-Za-z_][\w.]*)|(?P<sym><=|>=|!=|<>|[=<>(),*;])|(?P<bad>\S))")
 NUMBER_RE = re.compile(r"-?\d+(\.\d+)?")
+LOG_RE = re.compile(r'(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+)[^"]*" (\d{3}) (\S+)'
+                    r'(?: "([^"]*)" "([^"]*)")?')
+LOG_COLUMNS = ["ip", "time", "method", "path", "status", "bytes", "referrer", "agent"]
 
 
 def like(text, pattern):
@@ -155,9 +162,12 @@ def load_table(name):
         path += ".csv"
     if not os.path.isfile(path):
         raise SQLError("No table or file named '%s'." % name)
-    columns, rows = read_csv(path)
+    if path.lower().endswith(".log"):
+        columns, rows, skipped = read_log(path)
+    else:
+        columns, rows, skipped = read_csv(path) + (0,)
     infer_types(rows, len(columns))
-    return {"name": name, "columns": columns, "rows": rows}
+    return {"name": name, "columns": columns, "rows": rows, "skipped": skipped}
 
 
 def read_csv(path):
@@ -172,6 +182,28 @@ def read_csv(path):
             message = "Row %d of '%s' has %d fields, not %d."
             raise SQLError(message % (number, path, len(record), len(columns)))
     return columns, [[cell if cell != "" else None for cell in record] for record in records[1:]]
+
+
+def read_log(path):
+    """Read a web server access log; lines that do not match are skipped and counted."""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        lines = [line for line in handle if line.strip()]
+    rows = []
+    for line in lines:
+        match = LOG_RE.match(line)
+        stamp = log_time(match.group(2)) if match else None
+        if stamp:
+            values = [None if value in (None, "-") else value for value in match.groups()]
+            rows.append(values[:1] + [stamp] + values[2:])
+    return LOG_COLUMNS, rows, len(lines) - len(rows)
+
+
+def log_time(text):
+    """Turn '18/Dec/2026:21:05:01 +0000' into '2026-12-18 21:05:01', which sorts in time order."""
+    try:
+        return datetime.datetime.strptime(text[:20], "%d/%b/%Y:%H:%M:%S").isoformat(" ")
+    except ValueError:
+        return None
 
 
 def infer_types(rows, width):
@@ -209,7 +241,10 @@ def execute(statement):
         rows.sort(key=lambda row: sort_key(evaluate(expr, row, wide), descending),
                   reverse=descending)
     result = [row[len(columns):] for row in rows[:statement["limit"]]]
-    return labels, result, "from %s" % table["name"]
+    note = "from %s" % table["name"]
+    if table["skipped"]:
+        note += ", %d malformed lines skipped" % table["skipped"]
+    return labels, result, note
 
 
 def sort_key(value, descending):

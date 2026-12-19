@@ -140,5 +140,30 @@ class OrderLimitTest(MiniSQLTest):
         self.error("SELECT id FROM students LIMIT", "Expected a number")
 
 
+class LogTest(MiniSQLTest):
+
+    def test_log_columns_and_types(self):
+        columns, rows = self.query("SELECT * FROM 'access.log'")
+        self.assertEqual(columns, ["ip", "time", "method", "path", "status", "bytes",
+                                   "referrer", "agent"])
+        self.assertEqual(rows[0], ["10.0.0.1", "2026-12-18 21:05:01", "GET", "/index.html", 200,
+                                   5120, None, "Mozilla/5.0"])
+
+    def test_common_format_and_dash_bytes(self):
+        self.assertEqual(self.rows("SELECT bytes, agent FROM 'access.log' WHERE status = 302"),
+                         [[None, "curl/8.0"]])
+        self.assertEqual(self.rows("SELECT path, agent FROM 'access.log' WHERE status = 404"),
+                         [["/missing", None]])
+
+    def test_time_sorts_and_compares(self):
+        sql = "SELECT ip FROM 'access.log' WHERE time >= '2026-12-18 22:00:00' ORDER BY time DESC"
+        self.assertEqual(self.rows(sql), [["10.0.0.3"], ["10.0.0.1"]])
+
+    def test_malformed_lines_counted(self):
+        output, ok = minisql.run("SELECT ip FROM 'access.log'")
+        self.assertTrue(ok)
+        self.assertIn("(4 rows from access.log, 2 malformed lines skipped)", output)
+
+
 if __name__ == "__main__":
     unittest.main()
