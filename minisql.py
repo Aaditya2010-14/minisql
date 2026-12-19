@@ -204,9 +204,11 @@ def load_table(name):
 
 
 def read_csv(path):
-    """Read a CSV; utf-8-sig drops the invisible marker Excel writes before the first header."""
-    with open(path, newline="", encoding="utf-8-sig") as handle:
-        records = [record for record in csv.reader(handle) if record]
+    """Read a CSV as UTF-8, falling back to latin-1 for old exports that are not valid UTF-8."""
+    try:
+        records = read_records(path, "utf-8-sig")
+    except UnicodeDecodeError:
+        records = read_records(path, "latin-1")  # Every byte is valid latin-1, so this cannot fail.
     if not records:
         raise SQLError("File '%s' is empty." % path)
     columns = [header.strip() for header in records[0]]
@@ -215,6 +217,12 @@ def read_csv(path):
             message = "Row %d of '%s' has %d fields, not %d."
             raise SQLError(message % (number, path, len(record), len(columns)))
     return columns, [[cell if cell != "" else None for cell in record] for record in records[1:]]
+
+
+def read_records(path, encoding):
+    """Read non-blank CSV records; utf-8-sig drops the invisible marker Excel puts first."""
+    with open(path, newline="", encoding=encoding) as handle:
+        return [record for record in csv.reader(handle) if record]
 
 
 def read_log(path):

@@ -86,6 +86,9 @@ class CoreTest(MiniSQLTest):
     def test_tables_lists_logs(self):
         self.assertIn("access.log", minisql.run(".tables")[0])
 
+    def test_latin1_fallback(self):
+        self.assertEqual(self.rows("SELECT name FROM latin1"), [["José"], ["Renée"]])
+
     def test_errors(self):
         self.error("SELECT name FROM 'oops", "Unclosed quote")
         self.error("SELECT name", "Expected FROM but found the end")
