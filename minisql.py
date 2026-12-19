@@ -28,7 +28,7 @@ TOKEN_RE = re.compile(r"\s*(?:(?P<num>-?\d+(?:\.\d+)?)|(?P<str>'(?:[^']|'')*')"
                       r"|(?P<name>[^\W\d][\w.]*)|(?P<sym><=|>=|!=|<>|[=<>(),*;])|(?P<bad>\S))")
 NUMBER_RE = re.compile(r"-?(0|[1-9]\d*)(\.\d+)?")  # Leading zeros mean an ID or code: keep text.
 LOG_RE = re.compile(r'(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+)[^"]*" (\d{3}) (\S+)'
-                    r'(?: "([^"]*)" "([^"]*)")?')
+                    r'(?: "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)")?')  # Agents may hold \" escapes.
 LOG_COLUMNS = ["ip", "time", "method", "path", "status", "bytes", "referrer", "agent"]
 
 
