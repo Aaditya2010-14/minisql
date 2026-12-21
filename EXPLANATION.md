@@ -37,7 +37,7 @@ Trace (first tokens): `[("name","SELECT"), ("name","path"), ("sym",","), ("name"
 
 The token list itself is the parser's state, and each function pops what it understands from the front:
 - `accept(tokens, *words)` takes a word if it is next.
-- `expect(...)` demands one, and its error names what it found, with a keyword hint.
+- `expect(...)` demands one, and its error names what it found, with a keyword or missing-comma hint.
 
 `parse` reads the clauses in SQL order and returns a dict. Expressions are tuples:
 - `("lit", 500)` for a literal
@@ -101,11 +101,11 @@ Numbers are right-aligned and text is left-aligned. A footer shows the row count
 | Stage | Function | Inputs | Returns | Purpose |
 |---|---|---|---|---|
 | helpers | `like(text, pattern)` | value, LIKE pattern | bool | `%` and `_` matching through a regex |
-| helpers | `suggest(word, options)` | word, candidates | str | " Did you mean 'x'?" or "" |
+| helpers | `suggest(word, options, fallback)` | word, candidates, other hint | str | " Did you mean 'x'?" or the fallback |
 | helpers | `to_number(text)` | numeric text | int or float | number conversion |
 | 1 tokenize | `tokenize(text)` | query text | list of (kind, value) | split the query into tokens |
 | 2 parse | `accept(tokens, *words)` | tokens, words | word or None | take an optional keyword or symbol |
-| 2 parse | `expect(tokens, what, kinds)` | tokens, word or kinds | value | take a required token or raise a helpful error |
+| 2 parse | `expect(tokens, what, kinds, hint)` | tokens, word or kinds, hint | value | take a required token or raise a helpful error |
 | 2 parse | `parse(text)` | query text | statement dict | parse a whole SELECT |
 | 2 parse | `parse_list(tokens, parse_one, keyword)` | tokens, item parser | list | comma lists, optionally after `GROUP BY` or `ORDER BY` |
 | 2 parse | `parse_expr(tokens, level)` | tokens | expression tuple | OR, AND, NOT and comparisons with precedence |

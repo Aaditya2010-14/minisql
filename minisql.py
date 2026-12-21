@@ -50,10 +50,10 @@ class SQLError(Exception):
     """A problem the user can fix; run() prints it as one line."""
 
 
-def suggest(word, options):
-    """Return a ' Did you mean ...?' hint when word is close to one of the options."""
+def suggest(word, options, fallback=""):
+    """Return a ' Did you mean ...?' hint when word is close to an option, else the fallback."""
     close = difflib.get_close_matches(word, options, n=1)
-    return " Did you mean '%s'?" % close[0] if close and close[0] != word else ""
+    return " Did you mean '%s'?" % close[0] if close and close[0] != word else fallback
 
 
 def to_number(text):
@@ -92,14 +92,15 @@ def accept(tokens, *words):
     return None
 
 
-def expect(tokens, what, kinds=()):
+def expect(tokens, what, kinds=(), hint=""):
     """Consume the word what, or a token of one of kinds, or fail naming what was found."""
     if tokens and tokens[0][0] in kinds:
         return tokens.pop(0)[1]
     if not kinds and accept(tokens, what):
         return what
     found = "'%s'." % tokens[0][1] if tokens else "the end of the query."
-    hint = suggest(str(tokens[0][1]).upper(), KEYWORDS) if tokens else ""
+    is_word = tokens and tokens[0][0] != "sym" and str(tokens[0][1]).upper() not in KEYWORDS
+    hint = suggest(str(tokens[0][1]).upper(), [what] if hint else KEYWORDS, hint) if is_word else ""
     raise SQLError("Expected %s but found %s%s" % (what, found, hint))
 
 
@@ -110,7 +111,7 @@ def parse(text):
     statement = {"items": None, "where": None, "limit": None}
     if not accept(tokens, "*"):
         statement["items"] = parse_list(tokens, parse_item)
-    expect(tokens, "FROM")
+    expect(tokens, "FROM", hint=" Missing a comma between columns?")
     statement["source"] = expect(tokens, "a table name or quoted path", ("name", "str"))
     if accept(tokens, "WHERE"):
         statement["where"] = parse_expr(tokens)

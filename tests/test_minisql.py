@@ -121,6 +121,15 @@ class CoreTest(MiniSQLTest):
     def test_help_ignores_its_argument(self):
         self.assertEqual(minisql.run(".help extra words"), minisql.run(".help"))
 
+    def test_missing_comma_hint(self):
+        hint = "Missing a comma between columns?"
+        self.error("SELECT city count(*) FROM students", "Expected FROM but found 'count'. " + hint)
+        self.error("SELECT name order_id FROM students", hint)
+        self.error("SELECT name 'x' FROM students", hint)
+        self.error("SELECT name FORM students", "Did you mean 'FROM'?")
+        for sql in ("SELECT name", "SELECT name WHERE id = 1", "SELECT name ) FROM students"):
+            self.assertNotIn("comma", minisql.run(sql)[0])
+
     def test_double_quoted_column_names(self):
         rows = self.rows('SELECT "first name", "order" AS "sort key" FROM spaced ORDER BY "order"')
         self.assertEqual(rows, [["Ravi", 1], ["Asha", 2]])

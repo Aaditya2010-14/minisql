@@ -23,7 +23,7 @@ Run the tests from the repository root:
 python -m unittest
 ```
 
-**Line count:** the organisers' `sprint_count.py` reports **297 / 300** for `minisql.py`, the only source file. The counter is not committed; it is listed in `.gitignore`, so it never counts as one of our files.
+**Line count:** the organisers' `sprint_count.py` reports **298 / 300** for `minisql.py`, the only source file. The counter is not committed; it is listed in `.gitignore`, so it never counts as one of our files.
 
 ## Ten queries to try (run them from `samples/`)
 
