@@ -163,6 +163,14 @@ class WhereTest(MiniSQLTest):
                "AND NOT marks < 50")
         self.assertEqual(self.rows(sql), [["Asha"], ["Meera"], ["Kabir"]])
 
+    def test_unquoted_text_hint(self):
+        hint = "Text values need 'single quotes'."
+        self.error("SELECT id FROM students WHERE city = mumbai", "column 'mumbai'. " + hint)
+        self.error("SELECT id FROM students WHERE id = 1 AND NOT city = mumbai", hint)
+        self.error("SELECT id FROM students WHERE nmae = 'x'", "Did you mean 'name'?")
+        for sql in ("SELECT mumbai FROM students", "SELECT id FROM students ORDER BY mumbai"):
+            self.assertNotIn("quotes", minisql.run(sql)[0])
+
     def test_null_logic_is_three_valued(self):
         self.assertEqual(self.rows("SELECT id FROM students WHERE NOT marks > 60"), [[2]])
         self.assertEqual(self.rows("SELECT id FROM students WHERE NOT (marks > 60 AND id > 3)"),

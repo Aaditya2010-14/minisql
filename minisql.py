@@ -291,7 +291,8 @@ def execute(statement):
              for expr, descending in statement["order"]]
     # One pass over a row of NULLs resolves every column name, so typos fail even on empty tables.
     dummy = [None] * len(wide)
-    for expr in exprs + [where] + statement["group"] + [expr for expr, _ in order]:
+    evaluate(where, dummy, wide, [dummy], " Text values need 'single quotes'.")
+    for expr in exprs + statement["group"] + [expr for expr, _ in order]:
         evaluate(expr, dummy, wide, [dummy])
     rows_kept = [row for row in table["rows"] if evaluate(where, row, columns)]
     rows = []
@@ -332,18 +333,18 @@ def sort_key(value, descending):
     return ((value is None) != descending, 0 if value is None else value)
 
 
-def evaluate(expr, row, columns, group=()):
+def evaluate(expr, row, columns, group=(), hint=""):
     """Compute any expression tuple against one row; aggregates use the row's whole group."""
     if expr[0] == "lit":
         return expr[1]
     if expr[0] == "col":
         lowered = [name.lower() for name in columns]
         if expr[1].lower() not in lowered:
-            raise SQLError("Unknown column '%s'.%s" % (expr[1], suggest(expr[1], columns)))
+            raise SQLError("Unknown column '%s'.%s" % (expr[1], suggest(expr[1], columns, hint)))
         return row[lowered.index(expr[1].lower())]
     if expr[0] == "agg":
         return aggregate(expr[1], [evaluate(expr[2], member, columns) for member in group])
-    args = [evaluate(arg, row, columns) for arg in expr[2:]]
+    args = [evaluate(arg, row, columns, hint=hint) for arg in expr[2:]]
     # SQL logic has three values: a comparison with NULL is unknown (None), not false.
     if expr[1] == "NOT":
         return None if args[0] is None else not args[0]

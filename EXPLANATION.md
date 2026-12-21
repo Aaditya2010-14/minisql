@@ -74,7 +74,7 @@ Trace: 200 rows of `[ip, time, method, path, status, bytes, referrer, agent]`, w
 5. **ORDER BY.** Run one stable sort per key, starting from the last key. `sort_key` keeps NULLs last in both directions. Because the output values are appended to the source row, ORDER BY can name a source column, an alias (`errors`) or an aggregate written out again.
 6. **LIMIT, then cut each row back to the output columns.**
 
-`evaluate(expr, row, columns, group)` is the one recursive function for every expression kind. It uses SQL's three-valued logic: a comparison with NULL gives unknown (`None`), `NOT` of unknown stays unknown, one true value decides `OR` and one false value decides `AND`. WHERE keeps only rows that are definitely true. Text is never silently compared with a number.
+`evaluate(expr, row, columns, group, hint)` is the one recursive function for every expression kind. It uses SQL's three-valued logic: a comparison with NULL gives unknown (`None`), `NOT` of unknown stays unknown, one true value decides `OR` and one false value decides `AND`. WHERE keeps only rows that are definitely true. Text is never silently compared with a number. `hint` is extra advice for an unknown column; the WHERE check uses it to suggest quotes around text.
 
 Trace: rows with status >= 500 are grouped by path, then counted, sorted by `errors` descending and cut to 2. The result is `(["path","errors"], [["/checkout",14], ["/static/logo.png",2]], "from access.log, 2 malformed lines skipped")`.
 
@@ -123,7 +123,7 @@ Numbers are right-aligned and text is left-aligned. A footer shows the row count
 | 4 execute | `group_rows(rows, keys, columns, exprs)` | rows, GROUP BY keys | list of groups | bucket rows for aggregates |
 | 4 execute | `aggregate(name, values)` | function name, values | value | COUNT, SUM, AVG, MIN or MAX, ignoring NULLs |
 | 4 execute | `sort_key(value, descending)` | value, direction | tuple | NULLs-last sort key |
-| 4 execute | `evaluate(expr, row, columns, group)` | expression, row | value | compute any expression |
+| 4 execute | `evaluate(expr, row, columns, group, hint)` | expression, row, hint | value | compute any expression |
 | 5 render | `render(columns, rows, note)` | result | str | aligned table with footer |
 | 5 render | `format_cell(value)` | value | str | clean one cell for display |
 | 6 main | `show_help(folder)` | ignored | str | `.help` (prints the module docstring) |
